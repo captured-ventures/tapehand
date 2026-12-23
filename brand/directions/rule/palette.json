@@ -1,0 +1,166 @@
+{
+ "idea": "A stagehand carries two kinds of tape, and this is the one that measures. An agent can say that a mix is right; tapehand holds a ruler to it and shows where it lands, next to the target it had to meet. The mark is a piece of that tape with the target line running through it, and on the screen everything lies on a scale like it, with red only for what is over its limit or has failed.",
+ "jobs": {
+  "track.voice": {
+   "dark": "#eef3f8",
+   "light": "#1c2733",
+   "sign": "voice"
+  },
+  "track.music": {
+   "dark": "#8fa6c0",
+   "light": "#475b72",
+   "sign": "music"
+  },
+  "track.effects": {
+   "dark": "#d3c8f2",
+   "light": "#4a2f86",
+   "sign": "effects"
+  },
+  "track.other": {
+   "dark": "#8e8e8e",
+   "light": "#6b6b6b",
+   "sign": "other"
+  },
+  "timeline.playhead": {
+   "dark": "#74adff",
+   "light": "#0a58b0",
+   "sign": "▼"
+  },
+  "timeline.selection": {
+   "dark": "#74adff",
+   "light": "#0a58b0",
+   "sign": "├──┤"
+  },
+  "timeline.cut": {
+   "dark": "#b9c5d1",
+   "light": "#3a4753",
+   "sign": "┐ cut"
+  },
+  "timeline.fade": {
+   "dark": "#8f9ba8",
+   "light": "#5f6974",
+   "sign": "╱ ╲"
+  },
+  "timeline.ducked": {
+   "dark": "#8fa6c0",
+   "light": "#475b72",
+   "sign": "╰──╯"
+  },
+  "meter.fine": {
+   "dark": "#b9c5d1",
+   "light": "#3a4753",
+   "sign": "in range"
+  },
+  "meter.close": {
+   "dark": "#eef3f8",
+   "light": "#1c2733",
+   "sign": "close"
+  },
+  "meter.over": {
+   "dark": "#ff7f73",
+   "light": "#b3261e",
+   "sign": "over"
+  },
+  "meter.target": {
+   "dark": "#74adff",
+   "light": "#0a58b0",
+   "sign": "│"
+  },
+  "change.agent": {
+   "dark": "#b9c5d1",
+   "light": "#3a4753",
+   "sign": "agent"
+  },
+  "change.you": {
+   "dark": "#eef3f8",
+   "light": "#1c2733",
+   "sign": "you"
+  },
+  "change.waiting": {
+   "dark": "#74adff",
+   "light": "#0a58b0",
+   "sign": "waiting"
+  },
+  "change.undone": {
+   "dark": "#8f9ba8",
+   "light": "#5f6974",
+   "sign": "undone"
+  },
+  "result.passed": {
+   "dark": "#b9c5d1",
+   "light": "#3a4753",
+   "sign": "passed"
+  },
+  "result.warning": {
+   "dark": "#eef3f8",
+   "light": "#1c2733",
+   "sign": "! check"
+  },
+  "result.failed": {
+   "dark": "#ff7f73",
+   "light": "#b3261e",
+   "sign": "failed"
+  },
+  "ui.quiet": {
+   "dark": "#8f9ba8",
+   "light": "#5f6974",
+   "sign": "text"
+  },
+  "ui.border": {
+   "dark": "#808c99",
+   "light": "#66707b",
+   "sign": "───"
+  },
+  "ui.focus": {
+   "dark": "#74adff",
+   "light": "#0a58b0",
+   "sign": "[ ]"
+  },
+  "ui.accent": {
+   "dark": "#74adff",
+   "light": "#0a58b0",
+   "sign": "●"
+  }
+ },
+ "ink": {
+  "v": {
+   "job": "track.voice"
+  },
+  "m": {
+   "job": "track.music"
+  },
+  "p": {
+   "job": "timeline.playhead"
+  },
+  "c": {
+   "job": "timeline.cut"
+  },
+  "d": {
+   "job": "timeline.ducked"
+  },
+  "f": {
+   "job": "meter.fine",
+   "bold": true
+  },
+  "t": {
+   "job": "meter.target"
+  },
+  "w": {
+   "job": "change.waiting",
+   "bold": true
+  },
+  "q": {
+   "job": "ui.quiet"
+  },
+  "l": {
+   "job": "ui.border"
+  },
+  "F": {
+   "job": "ui.focus",
+   "bold": true
+  },
+  "b": {
+   "bold": true
+  }
+ }
+}

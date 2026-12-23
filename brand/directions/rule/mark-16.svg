@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="tapehand">
+<!-- A strip of tape measure. Its fourth graduation is the target and runs right through. One colour. -->
+<path fill="currentColor" shape-rendering="crispEdges" d="M0 4H1V7H2V4H4V7H5V4H7V7H8V4H10V12H0ZM11 4H13V7H14V4H16V12H11ZM10 1H11V4H10ZM10 12H11V15H10Z"/>
+</svg>

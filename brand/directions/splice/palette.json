@@ -1,0 +1,197 @@
+{
+  "idea": "A splicing block holds the tape while a razor cuts it at 45 degrees, so that the two ends meet and nobody hears the join. tapehand's cuts are like that: each one is exact and listed, and it can be undone because the recording itself is never changed. So the mark is a piece lifted out above a closed join, and Session shows what went in above what comes out.",
+  "jobs": {
+    "track.voice": {
+      "dark": "#b58f7a",
+      "light": "#4a2a1a",
+      "sign": "voice"
+    },
+    "track.music": {
+      "dark": "#83b6da",
+      "light": "#2f6f98",
+      "sign": "music"
+    },
+    "track.effects": {
+      "dark": "#b9cf94",
+      "light": "#5b7034",
+      "sign": "effects"
+    },
+    "track.other": {
+      "dark": "#dcd7cf",
+      "light": "#57534c",
+      "sign": "other"
+    },
+    "timeline.playhead": {
+      "dark": "#f3ebdf",
+      "light": "#2e2821",
+      "sign": "▼"
+    },
+    "timeline.selection": {
+      "dark": "#f3ebdf",
+      "light": "#2e2821",
+      "sign": "[   ]"
+    },
+    "timeline.cut": {
+      "dark": "#e5854f",
+      "light": "#a4430f",
+      "sign": "╱╱╱"
+    },
+    "timeline.fade": {
+      "dark": "#b9b3ab",
+      "light": "#5c574f",
+      "sign": "▂▄▆█"
+    },
+    "timeline.ducked": {
+      "dark": "#83b6da",
+      "light": "#2f6f98",
+      "sign": "▁▁▁ thin"
+    },
+    "meter.fine": {
+      "dark": "#a5e8d6",
+      "light": "#2f7a6b",
+      "sign": "fine"
+    },
+    "meter.close": {
+      "dark": "#edd692",
+      "light": "#4a3800",
+      "sign": "close"
+    },
+    "meter.over": {
+      "dark": "#ee9aa6",
+      "light": "#8a1f42",
+      "sign": "OVER"
+    },
+    "meter.target": {
+      "dark": "#f3ebdf",
+      "light": "#2e2821",
+      "sign": "┃"
+    },
+    "change.agent": {
+      "dark": "#e5854f",
+      "light": "#a4430f",
+      "sign": "agent"
+    },
+    "change.you": {
+      "dark": "#f3ebdf",
+      "light": "#2e2821",
+      "sign": "you"
+    },
+    "change.waiting": {
+      "dark": "#edd692",
+      "light": "#4a3800",
+      "sign": "waiting"
+    },
+    "change.undone": {
+      "dark": "#9d968d",
+      "light": "#6b645b",
+      "sign": "undone"
+    },
+    "result.passed": {
+      "dark": "#a5e8d6",
+      "light": "#2f7a6b",
+      "sign": "passed"
+    },
+    "result.warning": {
+      "dark": "#edd692",
+      "light": "#4a3800",
+      "sign": "warning"
+    },
+    "result.failed": {
+      "dark": "#ee9aa6",
+      "light": "#8a1f42",
+      "sign": "FAILED"
+    },
+    "ui.quiet": {
+      "dark": "#9d968d",
+      "light": "#6b645b",
+      "sign": "plain"
+    },
+    "ui.border": {
+      "dark": "#8f887f",
+      "light": "#746d64",
+      "sign": "───"
+    },
+    "ui.focus": {
+      "dark": "#e5854f",
+      "light": "#a4430f",
+      "sign": "►"
+    },
+    "ui.accent": {
+      "dark": "#e5854f",
+      "light": "#a4430f",
+      "sign": "╱"
+    }
+  },
+  "ink": {
+    "v": {
+      "job": "track.voice"
+    },
+    "m": {
+      "job": "track.music"
+    },
+    "c": {
+      "job": "timeline.cut"
+    },
+    "d": {
+      "job": "timeline.ducked"
+    },
+    "h": {
+      "job": "timeline.playhead"
+    },
+    "q": {
+      "job": "ui.quiet"
+    },
+    "l": {
+      "job": "ui.border"
+    },
+    "a": {
+      "job": "ui.accent"
+    },
+    "w": {
+      "job": "change.waiting"
+    },
+    "p": {
+      "job": "result.passed"
+    },
+    "o": {
+      "job": "track.other"
+    },
+    "t": {
+      "job": "meter.target"
+    },
+    "g": {
+      "job": "change.agent"
+    },
+    "V": {
+      "job": "track.voice",
+      "bold": true
+    },
+    "M": {
+      "job": "track.music",
+      "bold": true
+    },
+    "X": {
+      "job": "change.waiting",
+      "bold": true
+    },
+    "P": {
+      "job": "result.passed",
+      "bold": true
+    },
+    "A": {
+      "job": "ui.accent",
+      "bold": true
+    },
+    "F": {
+      "job": "ui.focus",
+      "bold": true,
+      "reverse": true
+    },
+    "f": {
+      "job": "ui.focus"
+    },
+    "b": {
+      "bold": true
+    }
+  }
+}
