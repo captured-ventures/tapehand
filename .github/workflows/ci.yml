@@ -45,6 +45,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # First, because they take seconds. With made-up archives; release.yml tries the scripts with the real ones.
+      - name: the install script for macOS and Linux
+        if: matrix.name != 'windows'
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update -q && sudo apt-get install -qy busybox fish shellcheck zsh
+            shellcheck install/*.sh
+          fi
+          sh install/test.sh
+
+      - name: the install script for Windows
+        if: matrix.name == 'windows'
+        shell: powershell
+        run: |
+          install\test.ps1
+          pwsh -NoProfile -File install\test.ps1
+
       # The workspace pins no rust-version; development uses Rust 1.100 stable.
       - uses: dtolnay/rust-toolchain@stable
 

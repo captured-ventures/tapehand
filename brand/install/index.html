@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <!--
-DRAFT, 2026-12-22. This page isn't published, and neither install.sh nor install.ps1 exists yet.
-What the scripts will do is a proposal: each such place has a comment that starts with "proposed:".
-What they will print is in installer-output.txt, with the same numbers 1 to 4.
+DRAFT, 2026-12-23. This page isn't published, and there is no release for the scripts to install. site/README.md says how it gets
+published; that refuses as long as the first word of this comment is here.
+The scripts are in install/ at the top of the repository. They do what is said here: change both together.
+What they print is in installer-output.txt, with the same numbers 1 to 4.
 The page loads nothing: no fonts, pictures, styles or scripts from anywhere. It can be read and used without scripts.
 -->
 <html lang="en-GB">
@@ -159,18 +160,15 @@ button:hover, button.done { background: var(--ui-accent); color: var(--ground); 
 <section id="does" aria-labelledby="does-name">
 <h2 id="does-name">What the line does</h2>
 <div>
-<!-- proposed: that the script never asks for administrator rights, the four steps, and that it prints them with these numbers -->
 <p>It fetches a script from tapehand.sh and runs it. The script has the rights you have, and never asks for more. It does four things, and prints each with the number it has here.</p>
 <ol class="steps" role="list">
 <li>
 <p><strong>Looks at your system.</strong> If tapehand has no programs for it, the script says so and stops, and nothing has been changed.</p>
 </li>
 <li>
-<!-- proposed: downloading from the GitHub release and checking SHA256SUMS. Release.yml already makes both the archives and SHA256SUMS. -->
 <p><strong>Downloads one archive</strong> from the latest release on GitHub and compares its checksum <span class="whole">(SHA-256)</span> with the one published there. If they differ, it stops and installs nothing. This finds a damaged download; it doesn’t prove who made the release.</p>
 </li>
 <li>
-<!-- proposed: both folders, where the README and the licences go, and that the archive is deleted -->
 <p><strong>Copies two programs into one folder,</strong> and deletes the archive. <code>tapeh</code> is the one you use. <code>tapeh-plugin-host</code> is only needed for plugins, and has to stay next to it; on Linux it needs glibc 2.34 or later (Ubuntu 22.04, Debian 12).</p>
 <dl class="each">
 <dt>macOS, Linux</dt>
@@ -180,7 +178,6 @@ button:hover, button.done { background: var(--ui-accent); color: var(--ground); 
 </dl>
 </li>
 <li>
-<!-- proposed: changing the PATH, and where -->
 <p><strong>Adds that folder to your <code>PATH</code>,</strong> if it isn’t there yet, so that you can type <code>tapeh</code> in any folder.</p>
 <dl class="each">
 <dt>macOS, Linux</dt>
@@ -190,10 +187,9 @@ button:hover, button.done { background: var(--ui-accent); color: var(--ground); 
 </dl>
 </li>
 </ol>
-<!-- proposed: that nothing else is installed -->
 <p class="undo">Nothing else is installed. To undo it, delete what <b>3</b> copied and take out what <b>4</b> added.</p>
 <p><strong>The programs aren’t signed</strong> by a known publisher, so your system can’t tell you who made them. Windows may ask before the first start.</p>
-<!-- proposed: that both addresses are served as text/plain, so that a browser shows them instead of saving them -->
+<!-- true because site/_headers makes them text/plain: otherwise a browser saves them instead of showing them -->
 <p><strong>You can read the script first.</strong> It is plain text. Open its address in your browser:</p>
 <dl class="each">
 <dt>macOS, Linux</dt>

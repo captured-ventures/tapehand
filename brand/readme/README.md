@@ -1,7 +1,8 @@
 <!--
 DRAFT for v0.1.0. It replaces the README.md in the root of the repository at the release, not before. True first:
 
-- Both install lines work, on Windows and Linux (x86-64) and macOS (Apple silicon). Neither exists yet.
+- Both install lines work, on Windows and Linux (x86-64) and macOS (Apple silicon). The scripts are written, in install/, but tapehand.sh
+  doesn't serve them yet, and there is no release for them to install.
 - The repository is public. Until then nobody else can use the cargo line or the links.
 - The terminal app is built and the two drawings are replaced by screenshots, or the drawings keep their names and the words under them.
 - "claude mcp add" has been tried on each system, in Windows PowerShell too. It wasn't for this draft. Every tapeh line was run, in Bash

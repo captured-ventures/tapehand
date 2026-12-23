@@ -12,12 +12,16 @@ One operation is one function in `crates/ops`, with JSON in and out. The command
 `tapeh auto` (`crates/agent`) all go through it, so a new operation appears in all of them. The sound is made in `crates/engine`, the
 project file is defined in `crates/project`, and measuring is in `crates/analysis`. README's "Adding an op" shows how to add one and lists the other crates.
 
+`install/` has the scripts that install a release, and their tests. What they print is in `brand/install/installer-output.txt`, and the page
+that offers them is next to it. `site/` puts both online.
+
 ## Checking a change
 
 ```sh
 cargo test --workspace --locked                 # everything; minutes the first time
 cargo test --locked -p tapehand-ops             # one crate
 cargo build --release --locked
+sh install/test.sh                              # the install scripts; on Windows: install\test.ps1
 ```
 
 - Set `CARGO_PROFILE_TEST_OPT_LEVEL=2` and `CARGO_PROFILE_DEV_OPT_LEVEL=2`, as CI does. The tests go through minutes of audio and are

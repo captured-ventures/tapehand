@@ -1,13 +1,13 @@
 name: Release
 
 # Pushing a tag v<version> builds tapeh for Windows, Linux and macOS, checks the binaries and publishes them
-# as a GitHub release. A pull request that touches this file, the licence list or the
+# as a GitHub release. A pull request that touches this file, the install scripts, the licence list or the
 # dependencies builds and checks the same archives, as workflow artifacts, and publishes nothing.
 on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: [".github/workflows/release.yml", "about.toml", "about.hbs", "Cargo.lock"]
+    paths: [".github/workflows/release.yml", "install/install.*", "about.toml", "about.hbs", "Cargo.lock"]
   workflow_dispatch:
 
 permissions:
@@ -194,8 +194,77 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  publish:
+  # As a user would, with the lines from tapehand.sh, but from a server on the same machine. Twice, because replacing a program
+  # is another matter than copying one. Then in a new terminal, which knows only what the script left behind.
+  install:
+    name: install (${{ matrix.os }})
     needs: package
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      TAPEH_INSTALL_FROM: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+
+      - name: a server with the archives and the scripts
+        run: |
+          cp install/install.sh install/install.ps1 dist/
+          python=$(command -v python3 || command -v python)
+          nohup "$python" -m http.server 8000 --bind 127.0.0.1 --directory dist >server.log 2>&1 &
+          curl -sSf --retry 10 --retry-connrefused --retry-delay 1 "$TAPEH_INSTALL_FROM/SHA256SUMS"
+          echo "EXPECTED=tapeh $(sed -n 's/^version = "\(.*\)"\r*$/\1/p' Cargo.toml)" >>"$GITHUB_ENV"
+
+      - name: macOS and Linux
+        if: runner.os != 'Windows'
+        run: |
+          case $RUNNER_OS in macOS) shell=zsh ;; *) shell=bash ;; esac
+          clean() { env -i HOME="$HOME" SHELL="/bin/$shell" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb TAPEH_INSTALL_FROM="$TAPEH_INSTALL_FROM" "$@"; }
+          readme="$HOME/.local/share/tapeh/README.md"
+          for _ in first again; do
+            clean sh -c "curl -fsSL $TAPEH_INSTALL_FROM/install.sh | sh"
+            [ "$(clean "$shell" -ic 'tapeh --version')" = "$EXPECTED" ]
+            grep -q tapehand "$readme" # the version is the same both times: this shows that the script ran
+            echo old >"$readme"
+          done
+          [ -x "$HOME/.local/bin/tapeh-plugin-host" ]
+
+      # everything there is busybox: another sh, another tar, and wget in place of curl
+      - name: Alpine
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm --network host -e TAPEH_INSTALL_FROM -e EXPECTED -e SHELL=/bin/ash alpine sh -ec '
+            for _ in first again; do
+              wget -qO- "$TAPEH_INSTALL_FROM/install.sh" | sh
+              [ "$(sh -lc "tapeh --version")" = "$EXPECTED" ]
+              grep -q tapehand ~/.local/share/tapeh/README.md
+              echo old >~/.local/share/tapeh/README.md
+            done'
+
+      # both kinds of PowerShell, with the setting Windows comes with, which allows no scripts
+      - name: Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          foreach ($kind in 'powershell', 'pwsh') {
+            & $kind -NoProfile -ExecutionPolicy Restricted -Command '$ErrorActionPreference = ''Stop''; irm $env:TAPEH_INSTALL_FROM/install.ps1 | iex; tapeh --version'
+            if ($LASTEXITCODE) { throw "exit code $LASTEXITCODE" }
+            $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+            if ((tapeh --version) -ne $env:EXPECTED) { throw 'a new window has no tapeh, or another one' }
+            $readme = "$env:LOCALAPPDATA\Programs\tapeh\README.md"
+            if (-not (Select-String -Quiet tapehand $readme)) { throw 'the script copied nothing' }
+            'old' | Set-Content $readme
+          }
+
+  publish:
+    needs: [package, install]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     timeout-minutes: 10

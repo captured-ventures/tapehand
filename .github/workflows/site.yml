@@ -1,0 +1,63 @@
+name: Site
+
+# tapehand.sh: the install page and the two scripts, at Cloudflare. A pull request that touches them serves them on the CI
+# machine and publishes nothing. To publish, start this workflow by hand on main (Actions, Site, Run workflow). It needs two
+# secrets, CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (site/README.md says which rights), and refuses as long as the
+# install lines on the page couldn't work.
+on:
+  pull_request:
+    paths: [".github/workflows/site.yml", "site/**", "install/install.*", "brand/install/index.html"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+
+env:
+  WRANGLER: wrangler@4.177.0
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: what would be served
+        run: |
+          shellcheck site/*.sh
+          sh site/build.sh
+          (cd site && nohup npx --yes "$WRANGLER" dev --port 8788 --ip 127.0.0.1 >"$RUNNER_TEMP/wrangler.log" 2>&1) &
+          sh site/check.sh http://127.0.0.1:8788 || { cat "$RUNNER_TEMP/wrangler.log"; exit 1; }
+
+  publish:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      # without a login, as the visitors are
+      - name: there is something to install, and the page is finished
+        run: |
+          curl -fsSL https://github.com/captured-ventures/tapehand/releases/latest/download/SHA256SUMS ||
+            { echo "::error::Nobody can download a release: either there is none yet, or the repository isn't public."; exit 1; }
+          if grep -n DRAFT brand/install/index.html; then
+            echo "::error::brand/install/index.html still calls itself a draft."; exit 1
+          fi
+
+      - name: publish
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          sh site/build.sh
+          cd site
+          npx --yes "$WRANGLER" deploy
+
+      - name: what tapehand.sh serves now
+        run: sh site/check.sh https://tapehand.sh

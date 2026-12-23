@@ -1,0 +1,11 @@
+// What tapehand.sh is at Cloudflare: a few files and no code of ours. .github/workflows/site.yml uses this.
+{
+  "name": "tapehand-site",
+  "compatibility_date": "2026-12-17",
+  // made by build.sh
+  "assets": { "directory": "./public" },
+  "routes": [{ "pattern": "tapehand.sh", "custom_domain": true }],
+  // only at tapehand.sh, not at a second address of Cloudflare's
+  "workers_dev": false,
+  "preview_urls": false
+}

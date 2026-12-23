@@ -1,4 +1,5 @@
 # text is stored with LF, whatever the editor writes
 * text=auto
 crates/media/tests/data/* -text
-crates/media/tests/data/make.sh text eol=lf
+# a shell can't read a script with the line ends of Windows
+*.sh text eol=lf
