@@ -77,6 +77,8 @@ tapeh diff show.tapeh.json out/a.wav out/b.wav                        # compare 
 tapeh info show.tapeh.json --json
 tapeh history show.tapeh.json
 tapeh undo show.tapeh.json
+tapeh requests show.tapeh.json                                        # what an agent asked for that waits for you (see below)
+tapeh approve show.tapeh.json p1                                      # run it; or: tapeh reject show.tapeh.json p1
 tapeh plan show.tapeh.json '[{"op": "edit", "args": {"action": "keep_only", "start": "0:10", "end": "58:00"}}]' --json
 tapeh plan show.tapeh.json cuts.json --json                           # a file (relative to the project directory), or - for stdin
 tapeh render show.tapeh.json -o out/show.wav --format pcm24 --json
@@ -370,9 +372,24 @@ are not run:
 - `replace_project`: `init` with `force` on the served project.
 
 They return `{"status": "needs_approval", "pending_id": "p1", "op", "args", "kind", "reason",
-...}` (not an error) and are queued in `<project dir>/.tapeh/pending.json` for the user to approve
-after the session; asking again for the same call doesn't queue it twice. Dry runs are never
-gated. `--yes` approves everything up front. In any mode, a render may not overwrite a file the project needs (the same
+...}` (not an error) and wait as a **request** in `<project dir>/.tapeh/pending.json`; asking again for the same call
+doesn't add it twice. Dry runs are never gated.
+
+You answer a request, during the session or after it:
+
+```sh
+tapeh requests show.tapeh.json       # what waits, why, and the commands to answer it
+tapeh approve show.tapeh.json p1     # run it, and take it off the list
+tapeh reject show.tapeh.json p1      # take it off without running it
+```
+
+`tapeh auto` also asks about them when its session ends (see below). With any other client nobody asks by itself, so the
+agent is told to point you to `tapeh requests`. An approved request goes through the same checks as a call from the agent: it
+can't leave the project's folder (`--allow-paths <dir>` allows another one, as for the server) or replace a file the project
+needs, even if the list was edited. If it fails, it stays on the list. A held `undo` is dropped, not run: it would undo a
+different change by now. Ids are not used twice.
+
+`--yes` approves everything up front and turns the gate off. In any mode, a render may not overwrite a file the project needs (the same
 check as on the command line, see [Usage](#usage)); a render creates missing folders for an output inside the project directory.
 
 **Plugins.** Without `--plugins` the server runs none: there is no `plugins` tool, `insert` refuses kinds

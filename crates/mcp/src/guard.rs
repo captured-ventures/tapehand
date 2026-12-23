@@ -28,8 +28,8 @@ pub fn check_paths(args: &Value, dir: &Path, allow: &[PathBuf]) -> Result<(), Op
                 let resolved = normalize(&dir.join(s));
                 if within(&resolved, dir) || allow.iter().any(|a| within(&resolved, a)) { return Ok(()); }
                 Err(OpError::Usage(format!(
-                    "{}: {s:?} is outside the project directory {} (the MCP server only reads and writes files inside it; \
-                     use a path relative to the project directory, or start the server with --allow-paths <dir>)",
+                    "{}: {s:?} is outside the project directory {} (an agent only reads and writes files inside it; \
+                     use a path relative to the project directory, or allow the folder with --allow-paths <dir>)",
                     if at.is_empty() { "/" } else { at.as_str() },
                     dir.display()
                 )))

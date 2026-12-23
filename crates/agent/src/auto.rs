@@ -1,14 +1,15 @@
 //! `tapeh auto`: one headless Claude Code session on a project, then tapehand's own verdict.
 //!
 //! 1. Write a temporary MCP config (`.tapeh/auto-<run>.mcp.json`) that runs this same `tapeh`
-//!    binary as `mcp <project> --auto-mode [--yes] [--plugins] --max-cut-seconds S --max-cut-total-seconds T`.
+//!    binary as `mcp <project> --auto-mode [--yes] [--plugins] [--asks-after] --max-cut-seconds S
+//!    --max-cut-total-seconds T` (`--asks-after`: there is somebody to ask in step 4).
 //! 2. Spawn `claude` ([claude_args] lists the flags and why) with the prompt on stdin, and read its
 //!    stream-json events: each is appended to `.tapeh/auto-log.jsonl` with the run id and a
 //!    timestamp, and summarized on stderr ([crate::stream]).
 //! 3. After Claude exits, run the preset's checks ([crate::verify]) on the project as it is.
 //! 4. Show the calls the approval gate queued (`.tapeh/pending.json`, this project's items) and,
-//!    when there is someone to ask, run the approved ones through the ops layer (`run_file`, the
-//!    CLI's code path) and verify again.
+//!    when there is someone to ask, run the approved ones like `tapeh approve` does
+//!    ([crate::requests]) and verify again.
 //!
 //! The report's `exit_code` is 0 when every check passes and [EXIT_CHECKS_FAILED] otherwise; an
 //! error before or while starting Claude is an [OpError] (2 usage, 3 validation, 4 I/O, which
@@ -21,11 +22,12 @@ use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use tapehand_mcp::pending::{self, Item};
-use tapehand_ops::{Ctx, OpError, Plugins};
+use tapehand_ops::{OpError, Plugins};
 use tapehand_project::Project;
 use serde_json::{json, Value};
 
 use crate::presets::{Criteria, Preset};
+use crate::requests::{self, describe, execute, UNDO_DROPPED};
 use crate::stream::{Summary, SERVER, TOOL_PREFIX};
 use crate::util;
 use crate::verify::{self, Check, Forbidden};
@@ -149,8 +151,9 @@ pub fn claude_args(config: &Path, max_turns: u32, max_budget_usd: f64, model: Op
     a
 }
 
-/// The MCP config: this `tapeh` serving the project in auto mode.
-pub fn mcp_config(tapeh: &Path, project_file: &Path, yes: bool, plugins: bool, max_cut_seconds: f64, max_cut_total_seconds: f64) -> Value {
+/// The MCP config: this `tapeh` serving the project in auto mode. `asks`: the user will be asked
+/// about held calls, so the server may say so.
+pub fn mcp_config(tapeh: &Path, project_file: &Path, yes: bool, plugins: bool, asks: bool, max_cut_seconds: f64, max_cut_total_seconds: f64) -> Value {
     let mut args = vec![
         "mcp".to_string(),
         project_file.display().to_string(),
@@ -161,6 +164,7 @@ pub fn mcp_config(tapeh: &Path, project_file: &Path, yes: bool, plugins: bool, m
         format!("{max_cut_total_seconds}"),
     ];
     if plugins { args.push("--plugins".into()); }
+    if asks { args.push("--asks-after".into()); }
     if yes { args.push("--yes".into()); }
     json!({ "mcpServers": { SERVER: { "type": "stdio", "command": tapeh.display().to_string(), "args": args } } })
 }
@@ -258,7 +262,8 @@ pub fn run(opts: &AutoOptions) -> Result<Value, OpError> {
     };
 
     let config_path = state.join(format!("auto-{run_id}.mcp.json"));
-    let config = mcp_config(&tapeh, &project_file, opts.yes, opts.plugins, opts.max_cut_seconds, opts.max_cut_total_seconds);
+    let asks = !matches!(opts.approvals, Approvals::Leave);
+    let config = mcp_config(&tapeh, &project_file, opts.yes, opts.plugins, asks, opts.max_cut_seconds, opts.max_cut_total_seconds);
     std::fs::write(&config_path, serde_json::to_string_pretty(&config).expect("JSON prints"))
         .map_err(|e| OpError::Io(format!("cannot write {}: {e}", config_path.display())))?;
     let prompt = crate::presets::prompt(opts.preset, criteria, &opts.goal, &project_name, opts.max_cut_seconds, opts.max_cut_total_seconds, opts.yes, opts.plugins);
@@ -407,7 +412,8 @@ pub fn run(opts: &AutoOptions) -> Result<Value, OpError> {
     log.write("tapeh", json!({ "type": "verify", "checks": checks, "pass": verify::all_pass(&checks) }));
 
     // Approvals.
-    let items: Vec<Item> = pending::load(&dir)?.items.into_iter().filter(|i| i.project == project_name).collect();
+    let items: Vec<Item> = requests::waiting(&project_file)?;
+    let limits = requests::Limits { plugins: plugins.clone(), ..Default::default() };
     let mut decisions = Vec::new();
     let mut handled = Vec::new();
     let mut executed = 0usize;
@@ -421,10 +427,9 @@ pub fn run(opts: &AutoOptions) -> Result<Value, OpError> {
         let desc = describe(item);
         let mut d = json!({ "id": item.id, "op": item.op, "kind": item.kind, "args": item.args, "reason": item.reason, "from_this_run": this_run });
         if item.op == "undo" {
-            // An undo queued during the session would now undo whatever was recorded last.
             d["decision"] = "dropped".into();
-            d["note"] = "an undo queued during the session would undo a different change now; dropped, not run".into();
-            say(&format!("  {} {desc}: dropped (an undo queued earlier would undo a different change now)", item.id));
+            d["note"] = format!("not run: {UNDO_DROPPED}").into();
+            say(&format!("  {} {desc}: dropped ({UNDO_DROPPED})", item.id));
             if !matches!(opts.approvals, Approvals::Leave) { handled.push(item.id.clone()); }
             decisions.push(d);
             continue;
@@ -447,7 +452,7 @@ pub fn run(opts: &AutoOptions) -> Result<Value, OpError> {
             Some(true) => {
                 d["decision"] = "approved".into();
                 handled.push(item.id.clone());
-                match execute(&project_file, &dir, item, plugins.clone()) {
+                match execute(&project_file, item, &limits) {
                     Ok(v) => {
                         executed += 1;
                         say(&format!("  {} {desc}: done", item.id));
@@ -475,7 +480,7 @@ pub fn run(opts: &AutoOptions) -> Result<Value, OpError> {
         checks_before = serde_json::to_value(&checks).expect("checks serialize");
         checks = again;
     }
-    let still_pending: Vec<Item> = pending::load(&dir)?.items.into_iter().filter(|i| i.project == project_name).collect();
+    let still_pending: Vec<Item> = requests::waiting(&project_file)?;
     let pass = verify::all_pass(&checks);
     let exit_code = if pass { 0 } else { EXIT_CHECKS_FAILED };
     let gated: Vec<Value> = summary.calls.iter().filter_map(|c| c.needs_approval.as_ref().map(|k| json!({ "tool": c.name, "kind": k }))).collect();
@@ -518,17 +523,6 @@ fn check_line(c: &Check) -> String {
     format!("  {} {}: {}", if c.skipped { "n/a " } else if c.pass { "PASS" } else { "FAIL" }, c.name, c.summary)
 }
 
-/// One line describing a queued call.
-fn describe(i: &Item) -> String {
-    let mut s = format!("{} ({})", i.op, i.kind);
-    if let Some(o) = i.args["output"].as_str() { s.push_str(&format!(" output {o}")); }
-    if let Some(a) = i.args["action"].as_str() { s.push_str(&format!(" {a}")); }
-    if let (Some(a), Some(b)) = (i.args["start"].as_u64(), i.args["end"].as_u64()) {
-        s.push_str(&format!(" {:.2}..{:.2} s", a as f64 / 48_000.0, b as f64 / 48_000.0));
-    }
-    s
-}
-
 /// Ask a y/n question on the terminal (None when stdin is closed).
 fn ask(q: &str) -> Option<bool> {
     eprint!("{q}");
@@ -538,20 +532,6 @@ fn ask(q: &str) -> Option<bool> {
         Ok(0) | Err(_) => None,
         Ok(_) => Some(matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")),
     }
-}
-
-/// Run an approved call through the ops layer, with the MCP server's path and output guards
-/// (the pending file is plain JSON someone could have edited).
-fn execute(project_file: &Path, dir: &Path, item: &Item, plugins: Option<Plugins>) -> Result<Value, OpError> {
-    let op = tapehand_ops::find(&item.op).ok_or_else(|| OpError::Usage(format!("unknown op {:?}", item.op)))?;
-    tapehand_mcp::guard::check_paths(&item.args, dir, &[])?;
-    if op.kind == tapehand_ops::Kind::Destructive && !op.changes_project {
-        let project = Project::load_draft(project_file).ok();
-        tapehand_mcp::guard::check_outputs(&item.args, dir, project_file, project.as_ref())?;
-    }
-    let o = tapehand_ops::run(&Ctx { plugins, ..Ctx::for_file(project_file) }, &item.op, item.args.clone())?;
-    let a = o.applied;
-    Ok(if a.op.changes_project { json!({ "op": a.op.name, "written": o.written, "changes": a.changes }) } else { a.report })
 }
 
 /// The report for people (stdout without --json).
@@ -629,12 +609,12 @@ mod tests {
 
     #[test]
     fn the_mcp_config_runs_tapeh_in_auto_mode() {
-        let c = mcp_config(Path::new("/bin/tapeh"), Path::new("/p/show.tapeh.json"), false, false, 30.0, 120.0);
+        let c = mcp_config(Path::new("/bin/tapeh"), Path::new("/p/show.tapeh.json"), false, false, false, 30.0, 120.0);
         let s = &c["mcpServers"]["tapeh"];
         assert_eq!(s["type"], "stdio");
         assert_eq!(s["args"], json!(["mcp", Path::new("/p/show.tapeh.json").display().to_string(), "--auto-mode", "--max-cut-seconds", "30", "--max-cut-total-seconds", "120"]));
-        let c = mcp_config(Path::new("/bin/tapeh"), Path::new("/p/show.tapeh.json"), true, true, 2.5, 60.0);
-        assert!(c["mcpServers"]["tapeh"]["args"].as_array().unwrap().ends_with(&["--plugins".into(), "--yes".into()]));
+        let c = mcp_config(Path::new("/bin/tapeh"), Path::new("/p/show.tapeh.json"), true, true, true, 2.5, 60.0);
+        assert!(c["mcpServers"]["tapeh"]["args"].as_array().unwrap().ends_with(&["--plugins".into(), "--asks-after".into(), "--yes".into()]));
     }
 
     #[test]

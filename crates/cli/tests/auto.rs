@@ -73,6 +73,25 @@ fn log_lines(project: &Path) -> Vec<Value> {
     std::fs::read_to_string(f).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
 }
 
+/// The `next` of every call that was held in the last run, as Claude got it.
+fn what_claude_was_told(project: &Path) -> String {
+    let log = log_lines(project);
+    let run = log.last().unwrap()["run"].clone();
+    let told: Vec<String> = log.iter().filter(|l| l["run"] == run && l["event"]["type"] == "user")
+        .filter_map(|l| serde_json::from_str::<Value>(l["event"]["message"]["content"][0]["content"][0]["text"].as_str()?).ok()?["next"].as_str().map(String::from))
+        .collect();
+    assert!(!told.is_empty(), "no call was held");
+    told.join("\n")
+}
+
+/// The requests on the list, answered ones gone.
+fn requests(project: &Path) -> Vec<Value> {
+    let p = project.to_string_lossy().into_owned();
+    let o = tapeh(&["requests", &p, "--json"], "");
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&o.stderr)));
+    v["requests"].as_array().unwrap().clone()
+}
+
 #[test]
 fn auto_runs_end_to_end_verifies_and_leaves_approvals_pending() {
     let s = Scratch::new("pass");
@@ -97,6 +116,8 @@ fn auto_runs_end_to_end_verifies_and_leaves_approvals_pending() {
     assert!(dir.join(".tapeh/pending.json").exists());
     assert!(!dir.join("renders/final.wav").exists());
     assert!(dir.join("renders/preview.wav").exists(), "the preview with range ran");
+    // Claude isn't told that somebody will ask, because here nobody does.
+    assert!(!what_claude_was_told(&project).contains("will be asked"));
     // Progress on stderr.
     assert!(stderr.contains("-> detect"), "{stderr}");
     assert!(stderr.contains("needs approval (full_render)"), "{stderr}");
@@ -182,9 +203,11 @@ fn approvals_from_answers_run_through_the_ops_and_verify_again() {
     assert_eq!(code, Some(0), "{r}");
     assert_eq!(r["approvals"][0]["decision"], "declined", "{r}");
     assert!(r["pending"].as_array().unwrap().is_empty());
-    assert!(!dir.join(".tapeh/pending.json").exists());
+    assert!(requests(&project).is_empty());
     assert!(!dir.join("renders/final.wav").exists());
     assert!(r["checks_before_approvals"].is_null());
+    // Here the question does come, and Claude is told so.
+    assert!(what_claude_was_told(&project).contains("the user will be asked to approve it after this session"));
     // Approved: the final render runs (the CLI's op path) and the checks run again.
     let (code, r, stderr) = auto(&project, "podcast", &["--answers", "y"]);
     assert_eq!(code, Some(0), "{r}\n{stderr}");
@@ -193,9 +216,27 @@ fn approvals_from_answers_run_through_the_ops_and_verify_again() {
     assert_eq!(a["executed"], true, "{r}");
     assert!(a["result"]["sha256"].as_str().is_some(), "{r}");
     assert!(dir.join("renders/final.wav").exists());
-    assert!(!dir.join(".tapeh/pending.json").exists());
+    assert!(requests(&project).is_empty());
     assert!(r["checks_before_approvals"].is_array(), "{r}");
     assert!(stderr.contains("verifying again"), "{stderr}");
+}
+
+/// Nobody was there to ask: the user answers later, and the next run has nothing old to list.
+#[test]
+fn a_request_auto_left_is_answered_later() {
+    let s = Scratch::new("later");
+    let project = podcast(&s);
+    let p = project.to_string_lossy().into_owned();
+    let (_, r, _) = auto(&project, "podcast", &[]);
+    assert_eq!(r["approvals"][0]["decision"], "left_pending", "{r}");
+    let waiting = requests(&project);
+    assert_eq!(waiting, r["pending"].as_array().unwrap().clone());
+    let o = tapeh(&["approve", &p, waiting[0]["id"].as_str().unwrap(), "--json"], "");
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(project.parent().unwrap().join("renders/final.wav").exists());
+    assert!(requests(&project).is_empty());
+    let (_, r, _) = auto(&project, "lazy", &[]);
+    assert!(r["approvals"].as_array().unwrap().is_empty() && r["pending"].as_array().unwrap().is_empty(), "{r}");
 }
 
 #[test]
