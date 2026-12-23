@@ -1,0 +1,196 @@
+{
+ "idea": "A cassette has two sides and a tab. Side A is what was recorded and side B is the mix, and Session shows one above the other, so that a piece that was cut out can still be seen on side A. Break out the tab of a cassette and nothing can be recorded over it; here that is your approval, and a full render or a long cut waits until you give it.",
+ "jobs": {
+  "track.voice": {
+   "dark": "#f2a25c",
+   "light": "#a5470a",
+   "sign": "voice"
+  },
+  "track.music": {
+   "dark": "#82b1ec",
+   "light": "#1d4a8c",
+   "sign": "music"
+  },
+  "track.effects": {
+   "dark": "#dfe5b4",
+   "light": "#3a4005",
+   "sign": "effects"
+  },
+  "track.other": {
+   "dark": "#b5aea1",
+   "light": "#6a655c",
+   "sign": "other"
+  },
+  "timeline.playhead": {
+   "dark": "#f7ecd2",
+   "light": "#2a2722",
+   "sign": "▼"
+  },
+  "timeline.selection": {
+   "dark": "#3fcfcf",
+   "light": "#006b73",
+   "sign": "[  ]"
+  },
+  "timeline.cut": {
+   "dark": "#3fcfcf",
+   "light": "#006b73",
+   "sign": "╱╱╱ │"
+  },
+  "timeline.fade": {
+   "dark": "#94aed0",
+   "light": "#3f5c85",
+   "sign": "╱ ╲"
+  },
+  "timeline.ducked": {
+   "dark": "#94aed0",
+   "light": "#3f5c85",
+   "sign": "└ducked┘"
+  },
+  "meter.fine": {
+   "dark": "#a6dc7c",
+   "light": "#256f43",
+   "sign": "fine"
+  },
+  "meter.close": {
+   "dark": "#f6e6b0",
+   "light": "#775803",
+   "sign": "close"
+  },
+  "meter.over": {
+   "dark": "#f2615f",
+   "light": "#6e0a0e",
+   "sign": "over"
+  },
+  "meter.target": {
+   "dark": "#f7ecd2",
+   "light": "#2a2722",
+   "sign": "target"
+  },
+  "change.agent": {
+   "dark": "#3fcfcf",
+   "light": "#006b73",
+   "sign": "agent"
+  },
+  "change.you": {
+   "dark": "#b9cdf5",
+   "light": "#27367a",
+   "sign": "you"
+  },
+  "change.waiting": {
+   "dark": "#f7ecd2",
+   "light": "#2a2722",
+   "sign": "▙▟ waits"
+  },
+  "change.undone": {
+   "dark": "#a39d91",
+   "light": "#67625a",
+   "sign": "undone"
+  },
+  "result.passed": {
+   "dark": "#a6dc7c",
+   "light": "#256f43",
+   "sign": "passed"
+  },
+  "result.warning": {
+   "dark": "#f6e6b0",
+   "light": "#775803",
+   "sign": "warning"
+  },
+  "result.failed": {
+   "dark": "#f2615f",
+   "light": "#6e0a0e",
+   "sign": "failed"
+  },
+  "ui.quiet": {
+   "dark": "#a39d91",
+   "light": "#67625a",
+   "sign": "quiet"
+  },
+  "ui.border": {
+   "dark": "#8f897d",
+   "light": "#716b61",
+   "sign": "┌──┐"
+  },
+  "ui.focus": {
+   "dark": "#3fcfcf",
+   "light": "#006b73",
+   "sign": "►"
+  },
+  "ui.accent": {
+   "dark": "#3fcfcf",
+   "light": "#006b73",
+   "sign": "[ 1 ]"
+  }
+ },
+ "ink": {
+  "v": {
+   "job": "track.voice"
+  },
+  "m": {
+   "job": "track.music"
+  },
+  "o": {
+   "job": "track.other"
+  },
+  "p": {
+   "job": "timeline.playhead"
+  },
+  "c": {
+   "job": "timeline.cut"
+  },
+  "d": {
+   "job": "timeline.ducked"
+  },
+  "t": {
+   "job": "meter.target"
+  },
+  "g": {
+   "job": "change.agent"
+  },
+  "w": {
+   "job": "change.waiting"
+  },
+  "q": {
+   "job": "ui.quiet"
+  },
+  "l": {
+   "job": "ui.border"
+  },
+  "f": {
+   "job": "ui.focus"
+  },
+  "V": {
+   "job": "track.voice",
+   "bold": true
+  },
+  "M": {
+   "job": "track.music",
+   "bold": true
+  },
+  "F": {
+   "job": "meter.fine",
+   "bold": true
+  },
+  "W": {
+   "job": "change.waiting",
+   "bold": true
+  },
+  "R": {
+   "job": "change.waiting",
+   "bold": true,
+   "reverse": true
+  },
+  "S": {
+   "job": "ui.accent",
+   "bold": true
+  },
+  "T": {
+   "job": "ui.accent",
+   "bold": true,
+   "reverse": true
+  },
+  "b": {
+   "bold": true
+  }
+ }
+}

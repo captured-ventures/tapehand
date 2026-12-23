@@ -1,0 +1,190 @@
+{
+  "idea": "Before there were screens, an editor held the tape itself: marked it with a grease pencil, cut it, and joined it again. tapehand shows your sound as such a strip of tape, and every place a hand has touched has a pencil mark, the agent's or yours, with the reason below it. The mark is one more piece of that tape, laid by hand into the t of tapehand, with its loose ends cut at the angle a splice is cut.",
+  "jobs": {
+    "track.voice": {
+      "dark": "#c79c84",
+      "light": "#743e29",
+      "sign": "voice"
+    },
+    "track.music": {
+      "dark": "#83b6da",
+      "light": "#2a6a94",
+      "sign": "music"
+    },
+    "track.effects": {
+      "dark": "#c3d79c",
+      "light": "#5f7a1e",
+      "sign": "effects"
+    },
+    "track.other": {
+      "dark": "#dcd7cf",
+      "light": "#57534c",
+      "sign": "other"
+    },
+    "timeline.playhead": {
+      "dark": "#f5eee4",
+      "light": "#26211c",
+      "sign": "▼"
+    },
+    "timeline.selection": {
+      "dark": "#f5eee4",
+      "light": "#26211c",
+      "sign": "[   ]"
+    },
+    "timeline.cut": {
+      "dark": "#ff8d4f",
+      "light": "#b04500",
+      "sign": "┃ join"
+    },
+    "timeline.fade": {
+      "dark": "#b9b3ab",
+      "light": "#5c574f",
+      "sign": "╱ ╲"
+    },
+    "timeline.ducked": {
+      "dark": "#83b6da",
+      "light": "#2a6a94",
+      "sign": "└─────┘"
+    },
+    "meter.fine": {
+      "dark": "#a5e8d6",
+      "light": "#1f6f60",
+      "sign": "fine"
+    },
+    "meter.close": {
+      "dark": "#f0d98c",
+      "light": "#6f5600",
+      "sign": "close"
+    },
+    "meter.over": {
+      "dark": "#ff8296",
+      "light": "#9c1038",
+      "sign": "OVER"
+    },
+    "meter.target": {
+      "dark": "#f5eee4",
+      "light": "#26211c",
+      "sign": "┃"
+    },
+    "change.agent": {
+      "dark": "#ff8d4f",
+      "light": "#b04500",
+      "sign": "┃ agent"
+    },
+    "change.you": {
+      "dark": "#f5eee4",
+      "light": "#26211c",
+      "sign": "┃ you"
+    },
+    "change.waiting": {
+      "dark": "#f5eee4",
+      "light": "#26211c",
+      "sign": "╏ waits"
+    },
+    "change.undone": {
+      "dark": "#9d968d",
+      "light": "#6b645b",
+      "sign": "│ undone"
+    },
+    "result.passed": {
+      "dark": "#a5e8d6",
+      "light": "#1f6f60",
+      "sign": "passed"
+    },
+    "result.warning": {
+      "dark": "#f0d98c",
+      "light": "#6f5600",
+      "sign": "warning"
+    },
+    "result.failed": {
+      "dark": "#ff8296",
+      "light": "#9c1038",
+      "sign": "FAILED"
+    },
+    "ui.quiet": {
+      "dark": "#9d968d",
+      "light": "#6b645b",
+      "sign": "plain"
+    },
+    "ui.border": {
+      "dark": "#8f887f",
+      "light": "#746d64",
+      "sign": "───"
+    },
+    "ui.focus": {
+      "dark": "#ff8d4f",
+      "light": "#b04500",
+      "sign": "►"
+    },
+    "ui.accent": {
+      "dark": "#ff8d4f",
+      "light": "#b04500",
+      "sign": "━━━━"
+    }
+  },
+  "ink": {
+    "v": {
+      "job": "track.voice"
+    },
+    "V": {
+      "job": "track.voice",
+      "bold": true
+    },
+    "m": {
+      "job": "track.music"
+    },
+    "M": {
+      "job": "track.music",
+      "bold": true
+    },
+    "d": {
+      "job": "timeline.ducked"
+    },
+    "p": {
+      "job": "timeline.playhead"
+    },
+    "c": {
+      "job": "timeline.cut"
+    },
+    "F": {
+      "job": "meter.fine"
+    },
+    "t": {
+      "job": "meter.target"
+    },
+    "g": {
+      "job": "change.agent"
+    },
+    "G": {
+      "job": "change.agent",
+      "bold": true
+    },
+    "w": {
+      "job": "change.waiting"
+    },
+    "W": {
+      "job": "change.waiting",
+      "bold": true
+    },
+    "R": {
+      "job": "change.waiting",
+      "bold": true,
+      "reverse": true
+    },
+    "q": {
+      "job": "ui.quiet"
+    },
+    "l": {
+      "job": "ui.border"
+    },
+    "f": {
+      "job": "ui.focus"
+    },
+    "a": {
+      "job": "ui.accent"
+    },
+    "b": {
+      "bold": true
+    }
+  }
+}

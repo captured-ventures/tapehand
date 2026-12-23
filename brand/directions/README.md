@@ -1,115 +1,135 @@
 # Three directions for tapehand's look
 
-Round 1 of [the design brief](../../docs/design/brief.md): the mark, the palette and the Session screen, three times.
-Pick one; everything else follows in that direction, and the other two folders go.
+Round 1 of [the design brief](../../docs/design/brief.md), second pass: the mark, the palette and the Session screen,
+three times. Pick one; everything else follows in that direction, and the other two folders go.
+
+**What the owner decided, 2026-12-22.** The first pass read "tape" as spike tape, splicing tape and a tape measure. The
+tape is to be **magnetic tape, reel or cassette**, and the tagline a riff on "agentic audio mixing and editing with a hand
+on the tape". This goes before the brief's advice to think of other things than the cassette. The first pass is in this
+branch's history.
 
 **These are drawings.** The terminal app isn't built, and tapehand can't play sound today.
 
-| | Spike | Splice | Rule |
+| | Cassette | Ribbon | Reel |
 |---|---|---|---|
-| The tape is | the strips that mark places on a stage floor | the strip that is cut and joined | the tape measure |
-| Session starts with | the timeline, with a numbered mark at every change | the source above, the mix below | a ruler of loudness with the target on it |
-| Colours | several clear ones, glow yellow-green as accent | muted, oxide orange as accent | greys, one blue; red only when something is wrong |
-| Tagline (each fits any direction) | Every change leaves a mark you can check. | Cuts, mixes and measures your audio. Every change can be undone. | Your agent mixes. tapehand measures. |
-| Weakest point | a T is a common shape for a logo | the mark needs explaining, and a project without cuts has little to show | the mark needs explaining, and the timeline comes second |
+| The tape is | in its shell, with a side A and a side B | loose, in an editor's hands | on a machine, running between two reels |
+| The mark | a cassette with its write-protect tab broken out | a t laid from one strip of tape | a full reel, a nearly empty one, and the tape between them |
+| Session starts with | side A as recorded, side B the mix | one strip of tape with numbered pencil marks | the tape between two reels, then a ruler of loudness |
+| The hand is | your approval, the tab | the pencil marks, the agent's and yours | what stops the reels, only in words so far |
+| Colours | turquoise, orange, dark blue, cream | iron oxide, grey-blue, orange | greys and one blue |
+| Weakest point | everybody has seen a cassette | says "t" first and "tape" second | when small, the mark can pass for a whistle |
 
-## I would take Spike
+## I would take Cassette, with Ribbon's pencil marks in its Session
 
-It is the one idea that needs both halves of the name: tape, laid by a stagehand. It also solves the hardest part of the
-app. What the agent did and where it did it become one thing: mark 1 on the timeline is line 1 in the list, and what waits
-for you is a mark of its own, white on dark and black on light. The same marks can carry the Agent screen, and `┳` is in
-all three terminal fonts we checked.
+In the blind tests (AI viewers, see below) the cassette was named at once, large and small, and the name was read fastest
+next to it. Its two sides are something the app needs anyway: before and after. Its tab stands for the other thing the app
+is about: your approval. What it lacks is the hand, and Ribbon's Session has that: a numbered mark wherever the agent
+touched the tape, and a line below that says why. The two fit together.
 
-What could move into it from the others: Splice's source strip, for comparing before and after a cut in Listen.
+## Taglines
+
+Three riffs on the owner's line. Each fits any direction.
+
+1. **Hand your agent the tape.** With "Agentic audio mixing and editing" as the line below it.
+2. **Your agent mixes and edits. You keep a hand on the tape.**
+3. **Agentic audio mixing and editing, with a hand on the tape.**
+
+I would take the first: it is short, it explains the name, and the line below it says what the tool is.
 
 ---
 
-## 1. Spike
+## 1. Cassette
 
-Before a show, stagehands lay short strips of coloured tape on the floor, called spike marks, so that everything lands in
-the right place in the dark. tapehand does the same with sound: every cut, level and target gets a numbered mark at the
-place it belongs, and the list below says why it is there. The mark is the simplest spike of all, two strips laid as a T,
-which also happens to be our first letter.
+A cassette has two sides and a tab. Side A is what was recorded and side B is the mix, and Session shows one above the
+other, so that a piece that was cut out can still be seen on side A. Break out the tab of a cassette and nothing can be
+recorded over it; here that is your approval, and a full render or a long cut waits until you give it.
 
-![The mark of Spike, on dark and light, at 16 pixels and in a terminal](spike/mark.png)
-![Drawing of the Session screen, Spike, dark](spike/drawing-session-dark.png)
-![Drawing of the Session screen, Spike, light](spike/drawing-session-light.png)
-![The palette of Spike](spike/palette.png)
+![The mark of Cassette, on dark and light, at 16 pixels and in a terminal](cassette/mark.png)
+![Drawing of the Session screen, Cassette, dark](cassette/drawing-session-dark.png)
+![Drawing of the Session screen, Cassette, light](cassette/drawing-session-light.png)
+![The palette of Cassette](cassette/palette.png)
 
-Against it: at 16 pixels the toothed ends are only a slight roughness. On light backgrounds the glow colour turns into a
-plain dark olive. A project with dozens of changes needs marks that group.
+Against it: it is the obvious picture, so the notch and the uneven reels have to make it ours. The tab needs a sentence
+for anyone who never owned a cassette. The two sides help Session and Listen, and the other screens less.
 
-[Without colour](spike/drawing-session-nocolor.png) · [the exact characters](spike/session.txt)
+[Without colour](cassette/drawing-session-nocolor.png) · [the exact characters](cassette/session.txt)
 
-## 2. Splice
+## 2. Ribbon
 
-A splicing block holds the tape while a razor cuts it at 45 degrees, so that the two ends meet and nobody hears the join.
-tapehand's cuts are like that: each one is exact and listed, and it can be undone because the recording itself is never
-changed. So the mark is a piece lifted out above a closed join, and Session shows what went in above what comes out.
+Before there were screens, an editor held the tape itself: marked it with a grease pencil, cut it, and joined it again.
+tapehand shows your sound as such a strip of tape, and every place a hand has touched has a pencil mark, the agent's or
+yours, with the reason below it. The mark is one more piece of that tape, laid by hand into the t of tapehand, with its
+loose ends cut at the angle a splice is cut.
 
-![The mark of Splice, on dark and light, at 16 pixels and in a terminal](splice/mark.png)
-![Drawing of the Session screen, Splice, dark](splice/drawing-session-dark.png)
-![Drawing of the Session screen, Splice, light](splice/drawing-session-light.png)
-![The palette of Splice](splice/palette.png)
+![The mark of Ribbon, on dark and light, at 16 pixels and in a terminal](ribbon/mark.png)
+![Drawing of the Session screen, Ribbon, dark](ribbon/drawing-session-dark.png)
+![Drawing of the Session screen, Ribbon, light](ribbon/drawing-session-light.png)
+![The palette of Ribbon](ribbon/palette.png)
 
-Against it: at a glance the mark can pass for an abstract S or Z. The idea is about cutting, and says little about ducking
-or loudness. The tape bands have three heights, so they show less of the sound than the other two.
+Against it: without the name, the mark is a striped t from a company of the 1970s, or a road. When small it can read as a
+cross with a foot. In the word, the t is solid, because the striped one was read as a sign plus "ape hand".
 
-[Without colour](splice/drawing-session-nocolor.png) · [the exact characters](splice/session.txt)
+[Without colour](ribbon/drawing-session-nocolor.png) · [the exact characters](ribbon/session.txt)
 
-## 3. Rule
+## 3. Reel
 
-A stagehand carries two kinds of tape, and this is the one that measures. An agent can say that a mix is right; tapehand
-holds a ruler to it and shows where it lands, next to the target it had to meet. The mark is a piece of that tape with the
-target line running through it, and on the screen everything lies on a scale like it, with red only for what is over its
-limit or has failed.
+On a tape machine the tape runs from a full reel to an empty one, and an editor with a hand on the reel can stop it at any
+point. tapehand works like that: the agent moves the tape, every change is written down, and what needs your approval waits
+until you let go. The mark is a full reel and a small one with the tape between them, and the two a's in the name are the
+same two reels.
 
-![The mark of Rule, on dark and light, at 16 pixels and in a terminal](rule/mark.png)
-![Drawing of the Session screen, Rule, dark](rule/drawing-session-dark.png)
-![Drawing of the Session screen, Rule, light](rule/drawing-session-light.png)
-![The palette of Rule](rule/palette.png)
+![The mark of Reel, on dark and light, at 16 pixels and in a terminal](reel/mark.png)
+![Drawing of the Session screen, Reel, dark](reel/drawing-session-dark.png)
+![Drawing of the Session screen, Reel, light](reel/drawing-session-light.png)
+![The palette of Reel](reel/palette.png)
 
-Against it: large, the mark can look like a castle wall. "Close" and "warning" are only a stronger grey, so the word does
-the work. Two scales on one screen take longer to read than one timeline.
+Against it: at 16 pixels the mark looks like a whistle. The first a is a dark spot in the word, and next to the mark it
+tells the same joke twice. It could also be a roll of sticky tape.
 
-[Without colour](rule/drawing-session-nocolor.png) · [the exact characters](rule/session.txt)
+[Without colour](reel/drawing-session-nocolor.png) · [the exact characters](reel/session.txt)
 
 ---
 
 ## Measured
 
-| | Spike | Splice | Rule |
+| | Cassette | Ribbon | Reel |
 |---|---|---|---|
-| Lowest contrast of 24 colours on black, `#1e1e1e`, white and `#fdf6e3` (at least 4.5) | 4.83 | 4.73 | 4.67 |
+| Lowest contrast of 24 colours on black, `#1e1e1e`, white and `#fdf6e3` (at least 4.5) | 4.80 | 4.54 | 4.67 |
 | Session is 24 lines of 80 characters | yes | yes | yes |
+| Closest two tracks without red or green | 15 | 15 | 15 |
+| Closest two of fine, close, over | 15 | 19 | 17 |
+| Closest two of passed, warning, failed | 15 | 19 | 17 |
 | Characters missing from Cascadia Mono | none | none | none |
-| Missing from DejaVu Sans Mono | none | none | braille (the waveforms) |
-| Missing from Consolas | the low blocks `▁▂▃▅▆▇` (the waveforms), `▙▜` | `▁▔▙▛▜▟` | braille (the waveforms) |
-| Closest two tracks without red or green | 17 | 18 | 15 |
-| Closest two of fine, close, over | 18 | 16 | 14 |
-| Closest two of passed, warning, failed | 18 | 16 | 14 |
+| Characters missing from DejaVu Sans Mono | none | none | braille (the waveforms) |
+| Characters missing from Consolas | `▁▂▃▅▆▇▖▗▘▙▛▜▝▟` | `▁▂▃▅▆▇▜` | braille (the waveforms), `▖▗▘▙▛▜▝▟` |
 
-Where a font lacks a character, the terminal draws it itself or takes it from another font. We haven't tried the screens in
-real terminals yet; that belongs in round 2. The last three rows are distances in CIE Lab, the worst case of simulated protanopia and deuteranopia on dark and on light.
-Every colour also has a word or a character. The number behind each colour in the palette pictures is its contrast.
-The values for 256 and 16 colours come with `tokens.json` in round 2; on light backgrounds the 256-colour version will
-shift some hues visibly, in all three directions.
+Every colour also has a word or a character. The number behind each colour in the palette pictures is its contrast. The
+rows "without red or green" are distances in CIE Lab, the worst case of simulated protanopia and deuteranopia on dark and
+on light. Where a font lacks a character, the terminal draws it itself or takes it from another font. We haven't tried the
+screens in real terminals yet; that belongs in round 2, together with the values for 256 and 16 colours.
+
+**The marks were tested blind,** on AI viewers, not on people: a fresh agent saw the shapes without names or explanation
+and said what they look like. That ruled out a finger on a reel (a letter d, a bomb), a hand of four fingers (a "Like"), reels
+with round holes (a skull) and a cassette with two bare holes (a face). Two things changed after
+the last test and haven't been tested again: the cassette's version for terminals, and the t in Ribbon's word.
 
 ## What is drawn, and what is real
 
-- All figures and the four steps of the agent are the brief's. 16.0 s for the source is 14.0 s plus the 2.0 s cut.
+- All figures and the four steps of the agent are the brief's. 16.0 s for side A is 14.0 s plus the 2.0 s cut.
 - The waveforms, and who speaks when, are drawn: the recording wasn't available. All three directions use the same ones.
 - The brief gives no pan, mute or effects for this project, so the screens show centre, not muted, none.
 
 ## Files and sources
 
 Each folder has `mark.svg`, `mark-16.svg`, `lockup.svg`, the mark as text, `palette.json`, and the screen as `session.txt`
-with its colours in `session.ink`. After a change, `python brand/tools/draw.py brand/directions/spike` checks and redraws;
-what it needs is at the top of that file.
+with its colours in `session.ink`. After a change, `python brand/tools/draw.py brand/directions/cassette` checks and
+redraws; what it needs is at the top of that file.
 
 - Marks, screens and palettes are our own work.
-- Wordmarks are outlines of [Archivo](https://github.com/google/fonts/tree/main/ofl/archivo) (Spike, Splice) and
-  [Geist Mono](https://github.com/google/fonts/tree/main/ofl/geistmono) (Rule), both under the SIL Open Font License 1.1.
+- Wordmarks are outlines of [Archivo](https://github.com/google/fonts/tree/main/ofl/archivo) (Cassette),
+  [Schibsted Grotesk](https://github.com/google/fonts/tree/main/ofl/schibstedgrotesk) (Ribbon, except the t) and
+  [Hanken Grotesk](https://github.com/google/fonts/tree/main/ofl/hankengrotesk) (Reel, except the a's), all under the SIL
+  Open Font License 1.1.
 - Text in the pictures is [Cascadia Mono](https://github.com/google/fonts/tree/main/ofl/cascadiamono), SIL Open Font
   License 1.1. No font file is in the repository.
 - Colour-blindness simulation: Machado, Oliveira and Fernandes, 2009.

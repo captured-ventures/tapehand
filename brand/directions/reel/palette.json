@@ -1,0 +1,177 @@
+{
+ "idea": "On a tape machine the tape runs from a full reel to an empty one, and an editor with a hand on the reel can stop it at any point. tapehand works like that: the agent moves the tape, every change is written down, and what needs your approval waits until you let go. The mark is a full reel and a small one with the tape between them, and the two a's in the name are the same two reels.",
+ "jobs": {
+  "track.voice": {
+   "dark": "#eef3f8",
+   "light": "#1c2733",
+   "sign": "voice"
+  },
+  "track.music": {
+   "dark": "#8fa6c0",
+   "light": "#475b72",
+   "sign": "music"
+  },
+  "track.effects": {
+   "dark": "#d3c8f2",
+   "light": "#4a2f86",
+   "sign": "effects"
+  },
+  "track.other": {
+   "dark": "#8e8e8e",
+   "light": "#6b6b6b",
+   "sign": "other"
+  },
+  "timeline.playhead": {
+   "dark": "#74adff",
+   "light": "#0a58b0",
+   "sign": "▼"
+  },
+  "timeline.selection": {
+   "dark": "#74adff",
+   "light": "#0a58b0",
+   "sign": "├──┤"
+  },
+  "timeline.cut": {
+   "dark": "#b9c5d1",
+   "light": "#3a4753",
+   "sign": "cut ┐"
+  },
+  "timeline.fade": {
+   "dark": "#8f9ba8",
+   "light": "#5f6974",
+   "sign": "╱ ╲"
+  },
+  "timeline.ducked": {
+   "dark": "#8fa6c0",
+   "light": "#475b72",
+   "sign": "╰ducked╯"
+  },
+  "meter.fine": {
+   "dark": "#b9c5d1",
+   "light": "#3a4753",
+   "sign": "on target"
+  },
+  "meter.close": {
+   "dark": "#ffc98a",
+   "light": "#96530a",
+   "sign": "close"
+  },
+  "meter.over": {
+   "dark": "#ff6b5e",
+   "light": "#8f0d18",
+   "sign": "over"
+  },
+  "meter.target": {
+   "dark": "#74adff",
+   "light": "#0a58b0",
+   "sign": "│"
+  },
+  "change.agent": {
+   "dark": "#b9c5d1",
+   "light": "#3a4753",
+   "sign": "agent"
+  },
+  "change.you": {
+   "dark": "#eef3f8",
+   "light": "#1c2733",
+   "sign": "you"
+  },
+  "change.waiting": {
+   "dark": "#74adff",
+   "light": "#0a58b0",
+   "sign": "waiting"
+  },
+  "change.undone": {
+   "dark": "#8f9ba8",
+   "light": "#5f6974",
+   "sign": "undone"
+  },
+  "result.passed": {
+   "dark": "#b9c5d1",
+   "light": "#3a4753",
+   "sign": "passed"
+  },
+  "result.warning": {
+   "dark": "#ffc98a",
+   "light": "#96530a",
+   "sign": "warning"
+  },
+  "result.failed": {
+   "dark": "#ff6b5e",
+   "light": "#8f0d18",
+   "sign": "failed"
+  },
+  "ui.quiet": {
+   "dark": "#8f9ba8",
+   "light": "#5f6974",
+   "sign": "text"
+  },
+  "ui.border": {
+   "dark": "#808c99",
+   "light": "#66707b",
+   "sign": "━━━"
+  },
+  "ui.focus": {
+   "dark": "#74adff",
+   "light": "#0a58b0",
+   "sign": "[ ]"
+  },
+  "ui.accent": {
+   "dark": "#74adff",
+   "light": "#0a58b0",
+   "sign": "●━○"
+  }
+ },
+ "ink": {
+  "v": {
+   "job": "track.voice"
+  },
+  "V": {
+   "job": "track.voice",
+   "bold": true
+  },
+  "m": {
+   "job": "track.music"
+  },
+  "M": {
+   "job": "track.music",
+   "bold": true
+  },
+  "p": {
+   "job": "timeline.playhead"
+  },
+  "c": {
+   "job": "timeline.cut"
+  },
+  "d": {
+   "job": "timeline.ducked"
+  },
+  "f": {
+   "job": "meter.fine",
+   "bold": true
+  },
+  "t": {
+   "job": "meter.target"
+  },
+  "w": {
+   "job": "change.waiting",
+   "bold": true
+  },
+  "q": {
+   "job": "ui.quiet"
+  },
+  "l": {
+   "job": "ui.border"
+  },
+  "F": {
+   "job": "ui.focus",
+   "bold": true
+  },
+  "a": {
+   "job": "ui.accent"
+  },
+  "b": {
+   "bold": true
+  }
+ }
+}
