@@ -24,27 +24,37 @@ Code work on a project toward a checkable goal and then verifies the result itse
 
 ### Install
 
-There is no release yet, so for now it is built from source. That takes a current stable
-[Rust](https://rustup.rs) (on Windows also Visual Studio's C++ build tools, which the Rust installer offers) and a
-minute or two:
+macOS (Apple silicon) and Linux (x86-64):
+
+```sh
+curl -fsSL https://tapehand.sh/install.sh | sh
+```
+
+Windows (x86-64), in PowerShell:
+
+```powershell
+irm https://tapehand.sh/install.ps1 | iex
+```
+
+The two scripts are in [install/](install). They fetch the archive for the system from the
+[latest release](https://github.com/captured-ventures/tapehand/releases/latest), compare its checksum, copy its two programs into a
+folder of the user and add that to the `PATH`. Run again, they update. [tapehand.sh](https://tapehand.sh) says what goes where. An
+archive can also be unpacked by hand.
+
+There is nothing else to install. `tapeh` is the program to use; `tapeh-plugin-host` is only needed for [plugins](#plugins) and has to
+stay next to it.
+
+The Linux `tapeh` is static, so it runs in any container; its `tapeh-plugin-host` needs glibc 2.34 or later (Ubuntu
+22.04, Debian 12; not Alpine). The programs aren't signed by a known publisher: Windows may ask before the first start, and
+macOS may block them if the archive came through a browser; `xattr -d com.apple.quarantine tapeh tapeh-plugin-host`
+takes the mark off that it goes by.
+
+To build them from source instead takes a current stable [Rust](https://rustup.rs) (on Windows also Visual Studio's C++ build tools,
+which the Rust installer offers) and a few minutes:
 
 ```sh
 cargo install --locked --git https://github.com/captured-ventures/tapehand tapehand-cli tapehand-plugin-host
 ```
-
-This puts two programs on the `PATH`, and there is nothing else to install. `tapeh` is the one to use;
-`tapeh-plugin-host` is only needed for [plugins](#plugins) and has to stay next to it.
-
-Releases will be archives with the same two programs, for Windows and Linux on x86-64 and macOS on Apple silicon. The
-Linux `tapeh` in them is static, so it runs in any container; its `tapeh-plugin-host` needs glibc 2.34 or later (Ubuntu
-22.04, Debian 12; not Alpine). They aren't signed by a known publisher: Windows may ask before the first start, and
-macOS may block them if the archive came through a browser; `xattr -d com.apple.quarantine tapeh tapeh-plugin-host`
-takes the mark off that it goes by.
-
-The two scripts in [install/](install) will do that for you, from `https://tapehand.sh/install.sh` (macOS, Linux) and
-`https://tapehand.sh/install.ps1` (Windows): they fetch the archive for the system from the latest release, compare its checksum, copy
-the programs into a folder of the user and add that to the `PATH`. Run again, they update. They have nothing to fetch before the first
-release.
 
 To publish a release: set `version` in `Cargo.toml` (and run a build, for `Cargo.lock`), merge that,
 and push the tag `v<version>`. The Release workflow does the rest, and publishes nothing if the install scripts fail with the new
