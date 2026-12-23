@@ -320,6 +320,8 @@ def mark_sheet(d):
 def main(args):
     if not args:
         sys.exit(__doc__)
+    if not (FONTS / "CascadiaMono.ttf").exists() or not SCRATCH.is_dir():
+        sys.exit(f"No CascadiaMono.ttf in {FONTS}, or no folder {SCRATCH}: set TAPEHAND_FONTS and TAPEHAND_SCRATCH (see the top of this file)")
     for a in args:
         d = pathlib.Path(a).resolve()
         try:

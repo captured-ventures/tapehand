@@ -17,8 +17,8 @@ Pick one; everything else follows in that direction, and the other two folders g
 
 It is the one idea that needs both halves of the name: tape, laid by a stagehand. It also solves the hardest part of the
 app. What the agent did and where it did it become one thing: mark 1 on the timeline is line 1 in the list, and what waits
-for you is a mark of its own, white on dark and black on light. The same marks can carry the Agent screen, and `┳` works
-in any terminal.
+for you is a mark of its own, white on dark and black on light. The same marks can carry the Agent screen, and `┳` is in
+all three terminal fonts we checked.
 
 What could move into it from the others: Splice's source strip, for comparing before and after a cut in Listen.
 
@@ -82,11 +82,15 @@ the work. Two scales on one screen take longer to read than one timeline.
 |---|---|---|---|
 | Lowest contrast of 24 colours on black, `#1e1e1e`, white and `#fdf6e3` (at least 4.5) | 4.83 | 4.73 | 4.67 |
 | Session is 24 lines of 80 characters | yes | yes | yes |
+| Characters missing from Cascadia Mono | none | none | none |
+| Missing from DejaVu Sans Mono | none | none | braille (the waveforms) |
+| Missing from Consolas | the low blocks `▁▂▃▅▆▇` (the waveforms), `▙▜` | `▁▔▙▛▜▟` | braille (the waveforms) |
 | Closest two tracks without red or green | 17 | 18 | 15 |
 | Closest two of fine, close, over | 18 | 16 | 14 |
 | Closest two of passed, warning, failed | 18 | 16 | 14 |
 
-The last three rows are distances in CIE Lab, the worst case of simulated protanopia and deuteranopia on dark and on light.
+Where a font lacks a character, the terminal draws it itself or takes it from another font. We haven't tried the screens in
+real terminals yet; that belongs in round 2. The last three rows are distances in CIE Lab, the worst case of simulated protanopia and deuteranopia on dark and on light.
 Every colour also has a word or a character. The number behind each colour in the palette pictures is its contrast.
 The values for 256 and 16 colours come with `tokens.json` in round 2; on light backgrounds the 256-colour version will
 shift some hues visibly, in all three directions.
@@ -100,7 +104,8 @@ shift some hues visibly, in all three directions.
 ## Files and sources
 
 Each folder has `mark.svg`, `mark-16.svg`, `lockup.svg`, the mark as text, `palette.json`, and the screen as `session.txt`
-with its colours in `session.ink`. After a change, `python brand/tools/draw.py brand/directions/spike` checks and redraws.
+with its colours in `session.ink`. After a change, `python brand/tools/draw.py brand/directions/spike` checks and redraws;
+what it needs is at the top of that file.
 
 - Marks, screens and palettes are our own work.
 - Wordmarks are outlines of [Archivo](https://github.com/google/fonts/tree/main/ofl/archivo) (Spike, Splice) and
