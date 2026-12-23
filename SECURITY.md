@@ -5,14 +5,14 @@
 Please report it privately: on the repository's **Security** tab, choose **Report a vulnerability**. Don't open a public
 issue. Say which version (`tapeh --version`) and system it is, and how to make it happen; a small project file helps.
 
-Fixes go into the latest release. Until there is one, that means `main`.
+Fixes go into the latest release.
 
 ## What tapehand promises
 
 These are the lines it holds. A way across one of them is a security problem:
 
-- **Agents stay in the project's folder.** `tapeh mcp` and `tapeh auto` refuse paths outside it, unless you allowed them with
-  `--allow-paths`. A project file can't name audio outside its own folder either.
+- **Agents stay in the project's folder.** `tapeh mcp` and `tapeh auto` refuse paths outside it. Only you can allow another folder, with
+  `--allow-paths` for `tapeh mcp` or `tapeh approve`. A project file can't name audio outside its own folder either.
 - **Agents run no plugins** unless you started them with `--plugins`. What you approve with `tapeh approve` runs like a command of your
   own, with the plugins the project uses.
 - **A project can only use plugins you installed.** It names them by id. It can't bring one along or say where to load it from.

@@ -1,6 +1,6 @@
 """The Plugins screens: what is installed, one plugin being tried on the host, and a file that couldn't be loaded. Run it to write both.
 
-Names, settings and their values are those of README.md, "Plugins", and docs/specs/tapehand.md, stages 5e to 5g: nothing here is a
+Names, settings and their values are those of docs/plugins.md and docs/specs/tapehand.md, stages 5e to 5g: nothing here is a
 plugin we haven't tried, except OldReverb.vst3, which is made up. Its reason is what crates/plugin-host says of a 32-bit file.
 The list goes by maker, as each plugin names it: brand/SOURCES.md says where that is written.
 """
@@ -43,7 +43,7 @@ def installed(c, r, x, end, more=None):
 
 
 def trying(c, top, left, bottom, right, about):
-    """The plugin that is open: what it is used on, its settings, and how to hear them. It sits on a return, as README.md advises
+    """The plugin that is open: what it is used on, its settings, and how to hear them. It sits on a return, as docs/plugins.md advises
     for a reverb: with no dry sound, because the track is in the mix already."""
     c.box(top, left, bottom, right)
     c.put(top, left + 2, f" {OPEN} ", "J")

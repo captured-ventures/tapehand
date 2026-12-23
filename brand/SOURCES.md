@@ -45,5 +45,7 @@ Neither font file is in the repository. Names of plugins, of Claude Code and of 
 
 Nobody has searched the trademark registers for the name yet.
 
-## The levels in the README draft
-From a test recording made in code, with the commands printed there, on 2026-12-22. They differ from those in the drawing, and the draft says so.
+## The levels in the README
+From a test recording made in code, with the commands printed there, on 2026-12-22, and again with v0.1.0 on 2026-12-23: the same. They differ
+from those in the drawing, and the README says so. The loop in the video example, 2.286 s to 11.429 s, is what `detect loop` suggests for the
+music of the same recording.

@@ -1,8 +1,6 @@
 What the installer prints. The scripts are install/install.sh and
 install/install.ps1, and their tests compare them with the three blocks below.
 
-Not yet:   there is no release, so no 0.1.0 either, and tapehand.sh doesn't
-           serve the scripts.
 Variable:  <you> is the name of the user, and 0.1.0 the version, which the
            scripts read from SHA256SUMS. On Linux, block 1 says "Linux on
            x86-64" and linux-x64. If the folder is on the PATH already, 4 says

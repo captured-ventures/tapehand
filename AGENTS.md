@@ -1,6 +1,6 @@
 # Working on tapehand
 
-For agents and people who change the code. To *use* tapehand, read [README.md](README.md).
+For agents and people who change the code. To *use* tapehand, read [README.md](README.md) and the manual in [docs/](docs).
 
 tapehand mixes audio offline, driven by agents: a project file goes in, a WAV file comes out. The command is `tapeh`.
 [docs/specs/tapehand.md](docs/specs/tapehand.md) records what was decided and why. Search it before you change how something
@@ -10,7 +10,8 @@ works; `§` in comments refers to it.
 
 One operation is one function in `crates/ops`, with JSON in and out. The command line (`crates/cli`), the MCP server (`crates/mcp`) and
 `tapeh auto` (`crates/agent`) all go through it, so a new operation appears in all of them. The sound is made in `crates/engine`, the
-project file is defined in `crates/project`, and measuring is in `crates/analysis`. README's "Adding an op" shows how to add one and lists the other crates.
+project file is defined in `crates/project`, and measuring is in `crates/analysis`. [docs/development.md](docs/development.md) shows how to add one and lists
+the other crates.
 
 `install/` has the scripts that install a release, and their tests. What they print is in `brand/install/installer-output.txt`, and the page
 that offers them is next to it. `site/` puts both online.
@@ -36,7 +37,7 @@ sh install/test.sh                              # the install scripts; on Window
   why; `cargo run -p tapehand-corpus -- bless` writes the new ones, and the hashes have to come from Windows (MSVC).
 - **Old projects keep working.** A new field in the project file is optional, and leaving it out renders as before.
 - **Every change to a project can be undone** and is recorded in its history. Operations report what they did in numbers.
-- **Errors say what to do,** and nothing is written when an operation fails. Exit codes are in the README.
+- **Errors say what to do,** and nothing is written when an operation fails. Exit codes are in [docs/commands.md](docs/commands.md).
 - **`tapeh mcp` prints nothing but protocol to stdout.** Everything else goes to stderr.
 - **Agents are kept in the project's folder, and wait for approval,** in `crates/mcp`. [SECURITY.md](SECURITY.md) lists what we promise; don't
   weaken it in passing.
@@ -47,5 +48,6 @@ sh install/test.sh                              # the install scripts; on Window
 ## Style
 
 - Comments say why, not what. Write plain English, for someone who doesn't know the code.
-- When behavior changes, the README changes in the same pull request, and so does the spec if a decision did.
+- When behavior changes, the README and the page in `docs/` that describes it change in the same pull request, and so does the spec if a
+  decision did.
 - Work on a branch and open a pull request against `main`.
