@@ -19,6 +19,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_DEBUG: 0
+  CARGO_PROFILE_RELEASE_LTO: thin
   CARGO_PROFILE_RELEASE_STRIP: symbols
 
 defaults:
@@ -84,7 +86,8 @@ jobs:
       - name: cargo build --release
         run: |
           cargo build --release --locked --target ${{ matrix.target }} -p tapehand-cli --bin tapeh -p tapehand-corpus --bin tapeh-corpus
-          cargo build --release --locked --target ${{ matrix.host_target }} -p tapehand-plugin-host -p tapehand-test-plugin
+          CARGO_PROFILE_RELEASE_PANIC=abort cargo build --release --locked --target ${{ matrix.host_target }} -p tapehand-plugin-host
+          cargo build --release --locked --target ${{ matrix.host_target }} -p tapehand-test-plugin
           mkdir out
           cp target/${{ matrix.target }}/release/tapeh${{ matrix.exe }} target/${{ matrix.host_target }}/release/tapeh-plugin-host${{ matrix.exe }} out/
 

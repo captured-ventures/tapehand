@@ -28,12 +28,16 @@ pub fn take_stdout() -> io::Result<File> {
 #[cfg(windows)]
 pub fn take_stdout() -> io::Result<File> {
     use std::os::windows::io::FromRawHandle;
-    use windows::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};
     // SAFETY: the stdout handle is given to the File alone: from here on the process's stdout is stderr's.
     unsafe {
-        let mine = GetStdHandle(STD_OUTPUT_HANDLE)?;
-        SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE)?)?;
-        Ok(File::from_raw_handle(mine.0))
+        let mine = GetStdHandle(STD_OUTPUT_HANDLE);
+        if mine.is_null() || mine == INVALID_HANDLE_VALUE { return Err(io::Error::last_os_error()); }
+        let err = GetStdHandle(STD_ERROR_HANDLE);
+        if err.is_null() || err == INVALID_HANDLE_VALUE { return Err(io::Error::last_os_error()); }
+        if SetStdHandle(STD_OUTPUT_HANDLE, err) == 0 { return Err(io::Error::last_os_error()); }
+        Ok(File::from_raw_handle(mine))
     }
 }
 
@@ -42,11 +46,11 @@ pub fn prepare() {
     #[cfg(windows)]
     // SAFETY: called once, on the main thread, before anything else runs.
     unsafe {
-        use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
-        use windows::Win32::System::Diagnostics::Debug::{SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SEM_NOOPENFILEERRORBOX};
+        use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+        use windows_sys::Win32::System::Diagnostics::Debug::{SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SEM_NOOPENFILEERRORBOX};
         // a crash or a missing DLL ends the process instead of asking someone who isn't there
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let _ = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
     }
     flush_denormals();
 }
@@ -80,9 +84,9 @@ pub fn settle(time: Duration, mut work: impl FnMut()) {
         #[cfg(windows)]
         // SAFETY: an ordinary message loop on the thread that owns the windows.
         unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE};
-            let mut m = MSG::default();
-            while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE};
+            let mut m: MSG = std::mem::zeroed();
+            while PeekMessageW(&mut m, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
                 let _ = TranslateMessage(&m);
                 DispatchMessageW(&m);
             }

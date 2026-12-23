@@ -11,15 +11,15 @@ name = "tapeh"
 path = "src/main.rs"
 
 [dependencies]
-tapehand-addr = { workspace = true }
 tapehand-agent = { workspace = true }
-tapehand-engine = { workspace = true }
 tapehand-mcp = { workspace = true }
 tapehand-ops = { workspace = true }
 tapehand-project = { workspace = true }
+clap = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tapehand-engine = { workspace = true }
 tapehand-timeline = { workspace = true }
 tapehand-wavio = { workspace = true }
-clap = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
 sha2 = { workspace = true }

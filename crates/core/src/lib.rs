@@ -113,9 +113,9 @@ pub fn set_pro_audio_thread() -> bool {
         let mut idx = 0u32;
         let h = AvSetMmThreadCharacteristicsW(name.as_ptr(), &mut idx);
         if h == 0 { return false; }
-        let _ = windows::Win32::System::Threading::SetThreadPriority(
-            windows::Win32::System::Threading::GetCurrentThread(),
-            windows::Win32::System::Threading::THREAD_PRIORITY_TIME_CRITICAL,
+        let _ = windows_sys::Win32::System::Threading::SetThreadPriority(
+            windows_sys::Win32::System::Threading::GetCurrentThread(),
+            windows_sys::Win32::System::Threading::THREAD_PRIORITY_TIME_CRITICAL,
         );
         true
     }

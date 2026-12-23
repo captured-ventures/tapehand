@@ -20,7 +20,7 @@ tapehand-plugins = { path = "crates/plugins" }
 tapehand-project = { path = "crates/project" }
 tapehand-timeline = { path = "crates/timeline" }
 tapehand-wavio = { path = "crates/wavio" }
-windows = "0.62"
+windows-sys = "0.61"
 rtrb = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -40,7 +40,13 @@ codegen-units = 4
 # goes through whole files, sample by sample; overflow checks stay on
 opt-level = 2
 
+[profile.dev.package.tapehand-engine]
+opt-level = 2
+
 [profile.dev.package.tapehand-media]
+opt-level = 2
+
+[profile.dev.package.tapehand-wavio]
 opt-level = 2
 
 [profile.dev.package."*"]
