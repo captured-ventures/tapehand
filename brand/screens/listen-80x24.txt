@@ -5,12 +5,12 @@
  Side A 16.0 s                                       ▼ the same moment, 9.5 s   
  as recorded     ▆▆▆▅▁▆ ▃▄▃   ▁ ▅▅▄▄▃▄▄  ╱╱╱╱╱╱╱╱ ▃▁▃▄  ▁  ▁▃▁     ▂▂▂    ▃▅▃   
                ▇▇██████▇███▆▇▆█████████▇▇╱╱╱╱╱╱╱╱▇████▇▇██████▇▇██████▇▆▇▇███▆▅ 
-                                       [──────────────────] 5.0 s, nothing cut  
+                                       [──────────────────] 5.0 s, pause 2.5 s  
                                          ┃1 cut 6.55–8.55 s: 2.0 s out          
  Side B 14.0 s 0 s     2       4       6 ┃   ▼ 7.5 s   10      12     14        
  the mix         ▆▆▆▅▁▆ ▃▄▃   ▁ ▅▅▄▄▃▄▄  ┃▃▁▃▄  ▁  ▁▃▁     ▂▂▂    ▃▅▃           
  playing       ▇▇██████▇███▅▃▆█████████▇▆┃████▅▇██████▇▇██████▆▆▅▇███▆▅         
-                                       [──────────] 3.0 s of it left            
+                                       [──────────] 3.0 s, pause 0.5 s          
                                                                                 
  ┌ track ─ heard ─ level now ───────────────────── limit −1 ─ true peak ──────┐ 
  │►host    yes     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━───────┃    −6.0 dBTP      │ 
@@ -21,4 +21,4 @@
                                                                                 
  [  ] repeats  6.0–9.0 s, across the cut.  r stop repeating  [ ] move its ends  
  ▙▟ 4 waits for you  Render the whole mix to renders/final.wav.  a to decide    
- space pause  ←→ move  ↑↓ track  o alone  a requests  u undo 3  ? keys  q quit  
+ space pause  ←→ move  ↑↓ track  o alone  a requests  u undo ┃3  ? keys  q quit 

@@ -9,7 +9,7 @@ Break out the tab and nothing can be recorded over it: here that is **your appro
 |---|---|
 | Mark, name, both together, favicons, the mark for a terminal | [mark/](mark), all on one [sheet](mark/sheet.png) |
 | Colours, as a file programs read | [tokens.json](tokens.json), to look at: [palette.png](palette.png) |
-| The planned terminal app: exact characters (`.txt`), their colours (`.ink`, by [ink.json](screens/ink.json)), drawings | [screens/](screens) |
+| The planned terminal app: exact characters (`.txt`), their colours (`.ink`, by [ink.json](screens/ink.json)), drawings | [screens/](screens): the five screens at 80×24 and 120×40, Session and Agent also while working, waiting, after a failed check and without a project, Session also with a missing file, for a video and in ASCII without colour |
 | Draft of the public README, its pictures, the social image | [readme/](readme) |
 | The page for tapehand.sh, and what the installer prints | [install/](install) |
 | What is borrowed, derived or made up | [SOURCES.md](SOURCES.md) |
@@ -19,7 +19,10 @@ Break out the tab and nothing can be recorded over it: here that is **your appro
 - Say what happened and by how much: "Cut 2.0 s of the long pause and left 0.5 s." Don't cheer, and say what couldn't be done.
 
 ## The mark
+- A cassette: one pack full and one nearly empty, the tape between them, the opening for the tape head below, and top left the gap of the
+  broken-out tab. Keep the tape and the opening at every size: without them people see a camera.
 - One colour: cream `#f7ecd2` on dark, near-black `#2a2722` on light (`-on-dark.svg`, `-on-light.svg`), or the colour of the text around it.
+  Only `favicon-32.png` is `#00868f`, because it can't know the browser's background.
 - Below 24 pixels use `mark-16.svg`. Leave the width of the tab's gap free on every side, or more.
 - Don't turn, stretch, outline or animate it, don't fill the gap, don't make the packs the same size (it turns into a face), and don't put it
   on a picture. Don't set the name in another font: use the files.
@@ -35,7 +38,10 @@ Break out the tab and nothing can be recorded over it: here that is **your appro
 - `┃1` a step that was done, by the agent (in the app) or the installer. The same number everywhere, on the timeline and in every list.
 - `│2 you` a change of yours. `▙▟ 4` waits for you. `undone` was taken back. `╱╱╱` was cut. `└ducked┘` is turned down. `├──┤` is a clip.
 - Every screen: project, agent, what waits on the top two lines, the keys on the last. `▶` and `⏸` turn into emoji: use words.
-- Consolas has no `▁▂▃▅▆▇` and no `▙▟`. Where they don't show, print the ASCII signs.
+- One key, one meaning, on every screen: `a` requests, `u` takes back the newest change and says which (`undo ┃3`), `x` stops the agent,
+  `esc` goes back or decides later.
+- At 80×24 the lower edge of the card says what holds for all tracks ("pan centre, not muted"). A track that differs says so in its notes.
+- Consolas has no `▁▂▃▅▆▇` and no `▙▟`. Where they don't show, print the ASCII signs: `s` on Setup switches.
 - In PowerShell, print `claude mcp add tapeh "--" tapeh mcp ...` with the quotes: a bare `--` can get lost there.
 
 ## Until it exists

@@ -4,7 +4,7 @@ from base import Canvas
 
 WAITS = "Render the whole mix to renders/final.wav."
 # Undo always takes back the newest change (`tapeh undo`), whichever one is in focus, so its key says which one that is.
-KEYS = lambda newest: (("↑↓", "change"), ("enter", "details"), ("a", "requests"), ("u", f"undo {newest}"))
+KEYS = lambda newest: (("↑↓", "change"), ("enter", "details"), ("a", "requests"), ("u", f"undo ┃{newest}"))
 
 # number: what it did, before, now; two lines each
 CHANGES = {
@@ -22,8 +22,11 @@ CHECKS = (
 )
 
 
-def legend(c, status, ink):
-    c.parts(3, 2, ("┃", "A"), (" done by the agent, with the same number as on Session", "q"))
+def legend(c, status, ink, numbers=(1, 2, 3)):
+    col = 2
+    for n in numbers:
+        col = c.put(3, col, f"┃{n}", "A") + 1
+    c.put(3, col, "done by the agent, numbered as on Session", "q")
     c.right(3, status, ink)
 
 
@@ -69,8 +72,8 @@ def small(state=""):
     c = Canvas()
     if state == "working":
         # No undo key while the agent works: the newest change could be another one by the time the key is pressed. Stop it first.
-        c.frame("Agent", (("↑↓", "change"), ("enter", "details"), ("a", "requests"), ("esc", "stop the agent")), agent="Claude Code is working", agent_ink="A", waiting=0)
-        legend(c, "not checked yet", "q")
+        c.frame("Agent", (("↑↓", "change"), ("enter", "details"), ("a", "requests"), ("x", "stop the agent")), agent="Claude Code is working", agent_ink="A", waiting=0)
+        legend(c, "not checked yet", "q", (1, 2))
         changes(c, 5, (1, 2, 3), 3, now=3)
         itself(c, 13, "Checked at the end by tapehand itself,", " not by the agent.")
         checks(c, 14, [(name, what, "", needed) for name, what, _, needed in CHECKS], ("not run yet", "q"))
@@ -79,11 +82,11 @@ def small(state=""):
         c.put(23, 14, "1 and 2 are done, and stay if you stop it.", "q")
     elif state == "failed":
         c.frame("Agent", KEYS(2), waiting=0)
-        legend(c, " 1 check failed ", "3")
+        legend(c, " 1 check failed ", "3", (1, 2))
         c.box(5, 2, 8, 79, ink="x")
         c.put(5, 4, " failed ", "X")
         c.put(6, 5, "Loudness −18.2 LUFS, target −16 ±0.5: too quiet by 2.2 LU.", "*")
-        c.parts(7, 5, ("next", "q"), "  Nothing sets the loudness of the mix yet. Ask the agent to go on.")
+        c.parts(7, 5, ("next", "q"), "  Tell Claude Code: bring the mix to −16 LUFS.")
         changes(c, 10, (1, 2), 1)
         itself(c, 16, "The other four checks.", "  tapehand never reads what the agent claims.")
         rows = [(name, what, "−10.1 dBTP" if name == "true peak" else measured, needed) for name, what, measured, needed in CHECKS[1:]]
@@ -189,7 +192,7 @@ def no_project():
         c.put(r, 4, sign, ink)
         c.put(r, 13, first)
         c.put(r + 1, 13, second)
-    c.put(18, 4, "Connect Claude Code, once, in this folder", "H")
+    c.put(18, 4, "Connect Claude Code, once: in another terminal, in this folder", "H")
     c.put(19, 6, "claude mcp add tapeh -- tapeh mcp show.tapeh.json --auto-mode", "*")
     c.put(20, 4, "Then tell it what you have and what you want to hear.")
     c.put(22, 4, "Its first change appears here as soon as it is made.", "q")

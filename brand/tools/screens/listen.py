@@ -45,7 +45,7 @@ def sides(c, x, scale, tall, top, gap):
     c.lane(top + tall, x, session.recorded(16 * scale), "o", tall, .52)
     for row in range(top + 1, top + tall + 1):
         c.put(row, c0, "╱" * (c1 - c0), "c")
-    part(c, top + tall + 1, at(A(PART[0])), at(A(PART[1])), f"{SECONDS(A(PART[1]) - A(PART[0]))}, nothing cut")
+    part(c, top + tall + 1, at(A(PART[0])), at(A(PART[1])), f"{SECONDS(A(PART[1]) - A(PART[0]))}, pause 2.5 s")
     # side B
     top += tall + 2 + gap
     c.parts(top, 2, ("Side B 14.0 s", "*"))
@@ -60,7 +60,7 @@ def sides(c, x, scale, tall, top, gap):
     for row in range(top, top + tall + 1):
         c.put(row, c0, "┃", "a")
     c.parts(top - 1, c0, ("┃1", "A"), " ", ("cut 6.55–8.55 s: 2.0 s out", "c"))
-    part(c, top + tall + 1, at(PART[0]), at(PART[1]), f"{SECONDS(PART[1] - PART[0])} of it left")
+    part(c, top + tall + 1, at(PART[0]), at(PART[1]), f"{SECONDS(PART[1] - PART[0])}, pause 0.5 s")
     return top + tall + 2
 
 
@@ -98,7 +98,7 @@ def meters(c, top, wide, x, right, notes=None):
 
 def small():
     c = Canvas()
-    c.frame("Listen", (("space", "pause"), ("←→", "move"), ("↑↓", "track"), ("o", "alone"), ("a", "requests"), ("u", "undo 3")))
+    c.frame("Listen", (("space", "pause"), ("←→", "move"), ("↑↓", "track"), ("o", "alone"), ("a", "requests"), ("u", "undo ┃3")))
     c.parts(3, 2, (f"Playing side B, the mix, at {SECONDS(HERE)}", "*"))
     c.parts(3, 59, ("t", "H"), (" turn over to side A", "q"))
     below = sides(c, 16, 4, 2, 5, 1)
@@ -110,7 +110,7 @@ def small():
 
 def large():
     c = Canvas(120, 40)
-    c.frame("Listen", (("space", "pause"), ("←→", "move"), ("↑↓", "track"), ("o", "alone"), ("t", "turn over"), ("[ ]", "ends"), ("r", "repeat"), ("a", "requests"), ("u", "undo 3")))
+    c.frame("Listen", (("space", "pause"), ("←→", "move"), ("↑↓", "track"), ("o", "alone"), ("t", "turn over"), ("[ ]", "ends"), ("r", "repeat"), ("a", "requests"), ("u", "undo ┃3")))
     c.parts(3, 2, (f"Playing side B, the mix, at {SECONDS(HERE)}", "*"))
     c.parts(3, 99, ("t", "H"), (" turn over to side A", "q"))
     r = sides(c, 16, 6, 4, 5, 2) + 1

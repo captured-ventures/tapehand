@@ -6,6 +6,7 @@ The shapes and their sizes are in this file. The name is set in Archivo (SIL Ope
 nobody needs the font: only this script does, as Archivo.ttf in TAPEHAND_FONTS (github.com/google/fonts, ofl/archivo). For
 the two PNGs it needs what draw.py needs.
 """
+import math
 import sys
 
 from fontTools.pens.boundsPen import BoundsPen
@@ -35,13 +36,30 @@ def rounded(x, y, w, h, r):
             f"v{n(2 * r - h)}{corner(r, 1, -1)}Z")
 
 
+def packs(x1, r1, x2, r2, y, tape):
+    """A full pack and an empty one, with the tape that runs along the bottom of both, as one outline: overlapping shapes would cut holes."""
+    d = x2 - x1
+    nx = (r1 - r2) / d                                  # the direction from each middle to where the tape touches the pack
+    ny = math.sqrt(1 - nx * nx)
+
+    def at(cx, r, along):
+        """A point at height r towards the tape and along it."""
+        return f"{n(cx + r * nx + along * ny)} {n(y + r * ny - along * nx)}"
+
+    a, b = math.sqrt(r1 ** 2 - (r1 - tape) ** 2), math.sqrt(r2 ** 2 - (r2 - tape) ** 2)
+    return (f"M{at(x1, r1, 0)}L{at(x2, r2, 0)}A{n(r2)} {n(r2)} 0 1 0 {at(x2, r2 - tape, -b)}"
+            f"L{at(x1, r1 - tape, a)}A{n(r1)} {n(r1)} 0 1 0 {at(x1, r1, 0)}Z")
+
+
 def mark(k, x=0, y=0):
-    """The cassette on a square of 16 units, each k wide: shell with the tab broken out, window, a full pack and an empty one."""
+    """The cassette on a square of 16 units, each k wide: shell with the tab broken out, window, a full pack and an empty one with the
+    tape between them, and the opening for the tape head. Without the last two, people who don't know the name see a camera."""
     X, Y = (lambda v: x + v * k), (lambda v: y + v * k)
     shell = (f"M{n(X(1))} {n(Y(2.5))}H{n(X(2.5))}v{n(1.5 * k)}h{n(2 * k)}v{n(-1.5 * k)}H{n(X(15))}{corner(k, 1, 1)}V{n(Y(12.5))}{corner(k, -1, 1)}"
              f"H{n(X(1))}{corner(k, -1, -1)}V{n(Y(3.5))}{corner(k, 1, -1)}Z")
-    return (shell + rounded(X(2), Y(5.25), 12 * k, 5.75 * k, .75 * k) + circle(X(5.1), Y(8.125), 2.25 * k) + circle(X(5.1), Y(8.125), .7 * k)
-            + circle(X(11.6), Y(8.125), 1.2 * k) + circle(X(11.6), Y(8.125), .45 * k))
+    opening = "M" + "L".join(f"{n(X(a))} {n(Y(b))}" for a, b in ((4.6, 12.7), (5.4, 11.3), (10.6, 11.3), (11.4, 12.7), (10.8, 12.7), (10.2, 11.8), (5.8, 11.8), (5.2, 12.7))) + "Z"
+    return (shell + rounded(X(2), Y(4.8), 12 * k, 5.5 * k, .75 * k) + packs(X(5.1), 2.25 * k, X(11.6), 1.2 * k, Y(7.55), .5 * k)
+            + circle(X(5.1), Y(7.55), .7 * k) + circle(X(11.6), Y(7.55), .45 * k) + opening)
 
 
 # The same mark fitted to 16 x 16 pixels by hand.
@@ -49,15 +67,15 @@ PIXELS = """
 ................
 ................
 .##..##########.
-###..###########
+##............##
+##.####.......##
+##.#..#...###.##
+##.#..#####.#.##
+##.####...###.##
+##............##
 ################
-##............##
-##..###.......##
-##.#####..###.##
-##.##.##..#.#.##
-##.#####..###.##
-##..###.......##
-##............##
+####........####
+###.########.###
 ################
 .##############.
 ................
@@ -76,23 +94,24 @@ def pixels():
     return d
 
 
-# In a terminal half a cell is nearly square, so this is the same drawing as PIXELS, a little wider, in half blocks.
+# In a terminal half a cell is nearly square, so this is nearly the drawing of PIXELS, a little wider, in half blocks.
 TERMINAL = """
 .##..##############.
+##................##
+##..#####....###..##
+##..##.#######.#..##
+##..#####....###..##
+##................##
 ####################
-##................##
-##...###..........##
-##..#####....###..##
-##..##.##....#.#..##
-##..#####....###..##
-##...###..........##
-##................##
+#####..........#####
+####.##########.####
 .##################.""".split()
 TERMINAL_ASCII = """\
  __    ________________
 |  |__|                |
-|  [ (##o##)   (#o#) ] |   tapehand
-|______________________|
+|  [ (##o##)___(#o#) ] |   tapehand
+|     ____________     |
+|____/____________\\____|
 """
 
 
@@ -124,7 +143,7 @@ def main():
         sys.exit(f"No Archivo.ttf in {draw.FONTS}: set TAPEHAND_FONTS (see the top of this file)")
     OUT.mkdir(exist_ok=True)
     path = lambda d, more="": f'<path fill="COLOUR" fill-rule="evenodd"{more} d="{d}"/>'
-    family("mark", "0 20 160 120", "A cassette: a full pack and an empty one in its window, and the tab broken out.", path(mark(10)))
+    family("mark", "0 20 160 120", "A cassette: a full pack and an empty one in its window, the opening for the tape head, and the tab broken out.", path(mark(10)))
     family("mark-16", "0 0 16 16", "The mark for 16 pixels, fitted to them.", path(pixels(), ' shape-rendering="crispEdges"'))
 
     word, width, _ = outline.outline(FONT, "tapehand", tracking=TRACKING, **AXES)

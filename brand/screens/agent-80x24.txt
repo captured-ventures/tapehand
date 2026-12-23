@@ -1,6 +1,6 @@
  tapehand   interview.tapeh.json   14.0 s           Claude Code connected, idle 
  1 Session  2 Listen  [3 Agent]  4 Plugins  5 Setup     1 waiting for approval  
- ┃ done by the agent, with the same number as on Session   5 of 5 checks passed 
+ ┃1 ┃2 ┃3 done by the agent, numbered as on Session        5 of 5 checks passed 
                                                                                 
      who    what changed                before                now               
 ►┃1  agent  Cut 6.55–8.55 s:            pause 2.5 s         → pause 0.5 s       
@@ -21,4 +21,4 @@
                                                                                 
                                                                                 
  ▙▟ 4 waits for you  Render the whole mix to renders/final.wav.  a to decide    
- ↑↓ change  enter details  a requests  u undo 3  ? keys  q quit                 
+ ↑↓ change  enter details  a requests  u undo ┃3  ? keys  q quit                

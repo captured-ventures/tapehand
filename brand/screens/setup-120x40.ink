@@ -4,30 +4,32 @@
 
  lqqqqqqqlllllllllllllllllllllllqqqqqqqllllllllqqqqqqqqqqqqqqqqqqqlllllllllllllllllllllllllllllllllllllllllllllllllllll
  l                               GGGGGGGGG      ******************************************************************    l
- l                                                                        ******************************************  l
+ l                                                                      ******************************************    l
  llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll
 
- lqqqqqqqqqqqqqqqqqqqqqqllllllllqqqqqqqqqllllllqqqqqqqqqlllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll
+ lqqqqqqqqqqqqqqqqqqqqqqqqllllllqqqqqqqqqllllllqqqqqqqqqlllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll
  l                                                                                                                    l
  l                                                                                                                    l
  l                               WWWWWWWW       WWWW                                                                  l
  l                               WWWWWWWW                                                                             l
  l                                                                                     *********                      l
  l                                                                      *************                                 l
- llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll
+ lqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqlllllllllllllllllllllllllllllllllllllllllllllllllllllllllll
 
  lqqqqqqqllllllllllllllllllllllllllqqqqqqqqllqqqqqqqqqqqqqqqqlllllllllllllllqqqqqqqqqqqqqllllllllllllllllllllllllllllll
- l                                  kkkkkk                                   qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq       l
+ l                                  kkkkkk                                   qqqqqqqqqqqqqqqqqqqqqqqqq                l
  l                                  kkkkkk                                   qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq    l
  l                                  kkkkkk                                   qqqqqqqqqqqqqqqqqqqqqqqq                 l
  l                                  kkkkkk                                   qqqqqqqqqqqqqqqqqqqqqqqqqqqqq            l
- l                                  kkkkkk                                   qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq   l
+ l                                  kkkkkk                                   qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq       l
  l                                  kkkkkk                                   qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq   l
  ljJJJJJJJJJJJJJJJJJJJJJJJJJJ       IIIIIII                                                                           l
  llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll
 
- ********************                                                                     Hqqqqqqqqqqqq
+ ********************                                                                                  Hqqqqqqqqqqqq
                      qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq
+
+ ********************                                           Hqqqqqqqqqqqqqqqqqq
 
  IIIIIIIIIIIIIIIIIIII
 
@@ -35,6 +37,4 @@
 
  WWWWWWWWWWWWWWWWWWWW******************************************                                    Hqqqqqqqqqq
 
-
-
- ** qqqqq  ***** qqqqqqq  * qqqqqqqqqqq  * qqqqqqqq  * qqqqqq  * qqqq  * qqqq
+ ** qqqqq  ***** qqqqqqq  * qqqqqqqqqqq  * qqqqqqqq  * qqqqqqq  * qqqq  * qqqq

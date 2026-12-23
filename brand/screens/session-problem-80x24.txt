@@ -1,0 +1,24 @@
+ tapehand   interview.tapeh.json   14.0 s           Claude Code connected, idle 
+ [1 Session]  2 Listen  3 Agent  4 Plugins  5 Setup               nothing waits 
+ ┃1 ┃2 ┃3 done by the agent                                          1 problem  
+ Side A 16.0 s ▁▄█▇█▇▅▇▄▆▇▆▃▂▂▅▄▇▇▆▆▆▆▇▄▁╱╱╱╱╱╱╱╱▁▆▅▆▆▃▄▅▅▅▅▆▅▄▂▄▅▅▅▆▆▄▃▃▄▆▇▆▄▁ 
+ as recorded                             ┃1 cut 6.55–8.55 s: 2.0 s out          
+ Side B 14.0 s ▼0 s    2       4       6 ┃     8       10      12     14        
+ the mix       ┬───┬───┬───┬───┬───┬───┬─╂─┬───┬───┬───┬───┬───┬───┬───         
+►host            ▆▆▆▅▁▆ ▃▄▃              ┃▃▁▃▄  ▁  ▁▃▁                          
+               ▁▇██████▇███▅▃▁▁▁▁▁▁▁▁▁▁▁▁┃████▅▇██████▇▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁         
+ guest                        ▁ ▅▅▄▄▃▄▄  ┃                 ▂▂▂    ▃▅▃           
+               ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃█████████▇▁┃▁▁▁▁▁▁▁▁▁▁▁▁▁▃██████▆▆▅▇███▆▁         
+ music         music.wav not found       ┃                                      
+                                                                                
+                                                                                
+ ┌ track ─ kind ── level ─── loudness ──── true peak ── notes ────────────────┐ 
+ │ host    voice   0.0 dB    −13.7 LUFS     −6.0 dBTP                         │ 
+ │ guest   voice   0.0 dB    −14.7 LUFS     −6.9 dBTP                         │ 
+ │ music   music   0.0 dB                               file missing          │ 
+ │ mix                       not measured  not measured ┃3 set to −16 LUFS    │ 
+ │ target                    −16 ±0.5    limit −1 dBTP  can't be checked      │ 
+ └─ all tracks: pan centre, not muted, no effects ────────────────────────────┘ 
+ problem  music.wav isn't there, so the mix can't be rendered.                  
+ next     Put it back, or tell Claude Code which file to use instead.           
+ ←→ move  ↑↓ track  enter details  a requests  u undo ┃3  ? keys  q quit        

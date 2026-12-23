@@ -1,20 +1,21 @@
  tapehand   interview.tapeh.json   14.0 s                                                   Claude Code connected, idle 
  1 Session  2 Listen  3 Agent  [4 Plugins]  5 Setup                                             1 waiting for approval  
- 205 plugins installed, 1 couldn't be loaded                                                     this project uses none 
+ 205 plugins ready, 1 couldn't be loaded                                                         this project uses none 
                                                                                                                         
- ┌ plugin ───────────── effect ─── kind ────── used on ─┐  ┌─ Dragonfly Hall Reverb ─────────────────────────── VST3 ─┐ 
- │ CHOWTapeModel     1  tape       VST3, CLAP  no track │  │  used on    no track                                     │ 
- │ Dragonfly         4                                  │  │  trying on  host, added to its own sound                 │ 
- │  ►Hall Reverb        reverb     VST3, CLAP  no track │  │                                                          │ 
- │   Room               reverb     VST3, CLAP  no track │  │ ►Decay      ← 2.5 s  →  how long the hall rings          │ 
- │   Plate              reverb     VST3, CLAP  no track │  │  Low Cut      120 Hz    nothing lower than this rings    │ 
- │   Early Reflections  reverb     VST3, CLAP  no track │  │  Dry Level    0 %       only the reverb, added to host   │ 
- │ LSP             199                                  │  │                                                          │ 
- │   Compressor Stereo  compressor VST3, CLAP  no track │  │  space      hear 6.0–9.0 s with it                       │ 
- │   and 198 more                                       │  │  b          hear the same without it                     │ 
- │ Surge XT          1                                  │  │  enter      keep it, on a return for host                │ 
- │   Surge XT Effects   effects    VST3, CLAP  no track │  │  esc        back to the list                             │ 
- │                                                      │  │  Nothing is changed until you keep it.                   │ 
+ ┌ plugins, by maker ────────────── kind ───── used on ─┐  ┌─ Dragonfly Hall Reverb ─────────────────────────── VST3 ─┐ 
+ │ chowdsp                        1                     │  │  by         Michael Willis and Rob vd Berg               │ 
+ │   CHOWTapeModel                  VST3, CLAP no track │  │  used on    no track                                     │ 
+ │ LSP                          199                     │  │  trying on  host, added to its own sound                 │ 
+ │   Compressor Stereo              VST3, CLAP no track │  │                                                          │ 
+ │   and 198 more                                       │  │ ►Decay      ← 2.5 s  →  how long the hall rings          │ 
+ │ Michael Willis                 3                     │  │  Low Cut      120 Hz    nothing lower than this rings    │ 
+ │   Dragonfly Early Reflections    VST3, CLAP no track │  │  Dry Level    0 %       only the reverb, added to host   │ 
+ │   Dragonfly Plate Reverb         VST3, CLAP no track │  │                                                          │ 
+ │   Dragonfly Room Reverb          VST3, CLAP no track │  │  space      hear 6.0–9.0 s with it                       │ 
+ │ Michael Willis and Rob vd Berg 1                     │  │  b          hear the same without it                     │ 
+ │  [Dragonfly Hall Reverb]         VST3, CLAP no track │  │  enter      keep it, on a return for host                │ 
+ │ Surge Synth Team               1                     │  │  esc        back to the list                             │ 
+ │   Surge XT Effects               VST3, CLAP no track │  │  Nothing is changed until you keep it.                   │ 
  └──────────────────────────────────────────────────────┘  └──────────────────────────────────────────────────────────┘ 
                                                                                                                         
  host          0 s   1     2     3     4     5     6     7     8     9     10    11    12    13   14                    
@@ -27,14 +28,13 @@
  │ warning  OldReverb.vst3    for another kind of processor: 32-bit (x86), not x86_64   look for a 64-bit version     │ 
  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘ 
                                                                                                                         
- agents        may not use plugins unless you allow it (see 5 Setup). They are other people's code, with your rights.   
+ agents        can't use plugins through tapehand unless you allow it (5 Setup): they are other people's code.          
  crashes       Each runs in its own process. If one crashes or hangs, the render stops, names it and writes no file.    
  same file     A plugin may not give exactly the same sound every time. A render that used one says so.                 
  elsewhere     The plugin has to be installed on every computer the project is opened on. Where it isn't, bypass it.    
- won't work    Instruments, 32-bit plugins, and the plugin's own window.                                                
+ won't work    Among others: instruments, side-chains, 32-bit plugins, and the plugin's own window.                     
  folders       The system's VST3 and CLAP folders, and those in TAPEH_PLUGIN_PATH and CLAP_PATH.                        
                                                                                                                         
                                                                                                                         
                                                                                                                         
-                                                                                                                        
- ↑↓ setting  ←→ change  space hear  b without it  enter keep  esc list  a requests  u undo 3  ? keys  q quit            
+ ↑↓ setting  ←→ change  space hear  b without it  enter keep  esc list  a requests  u undo ┃3  ? keys  q quit           

@@ -1,6 +1,6 @@
  tapehand   interview.tapeh.json   14.0 s                Claude Code is working 
  1 Session  2 Listen  [3 Agent]  4 Plugins  5 Setup               nothing waits 
- ┃ done by the agent, with the same number as on Session        not checked yet 
+ ┃1 ┃2 done by the agent, numbered as on Session                not checked yet 
                                                                                 
      who    what changed                before                now               
  ┃1  agent  Cut 6.55–8.55 s:            pause 2.5 s         → pause 0.5 s       
@@ -21,4 +21,4 @@
                                                                                 
  (/)────(\)  Working on 3, the loudness of the mix.                             
              1 and 2 are done, and stay if you stop it.                         
- ↑↓ change  enter details  a requests  esc stop the agent  ? keys  q quit       
+ ↑↓ change  enter details  a requests  x stop the agent  ? keys  q quit         

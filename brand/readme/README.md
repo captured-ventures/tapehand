@@ -6,6 +6,7 @@ DRAFT for v0.1.0. It replaces the README.md in the root of the repository at the
 - The terminal app is built and the two drawings are replaced by screenshots, or the drawings keep their names and the words under them.
 - "claude mcp add" has been tried on each system, in Windows PowerShell too. It wasn't for this draft. Every tapeh line was run, and the cargo
   line only against a local copy of the repository.
+- Issue #3 is closed. Then show how you see what waits and answer it, where it now says to run the render yourself.
 - The outline at the end has become text, and the pages it names exist.
 
 Then adapt the paths: ../mark/ becomes brand/mark/, the drawings are in brand/readme/, and "build from source" goes to docs/install.md.
@@ -28,17 +29,17 @@ you want to hear, and your agent cuts the long pauses, turns the music down whil
 measures the result, so you don't have to take the agent's word for it.
 
 It is for people who make podcasts and videos with a coding agent such as Claude Code, and for developers who need an audio step that
-takes JSON and gives the same file every time (third-party plugins aside). tapehand runs entirely on your computer; only the agent may
-need a network.
+takes JSON and gives the same file every time on the same system (third-party plugins aside). tapehand runs entirely on your computer;
+only the agent may need a network.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="drawing-session-dark.png">
   <img src="drawing-session-light.png" width="832" alt="Drawing of the planned terminal app with a podcast open. Side A, as recorded, is 16.0 s long, and the agent's change 1 cuts 6.55–8.55 s out of it. Side B, the mix, is 14.0 s long and has the tracks host, guest and music. Change 2: the music is 6.3 dB down while someone speaks. Change 3: the mix is set to −16.0 LUFS, on target, with a true peak of −7.9 dBTP, under the limit of −1. Number 4, rendering the whole mix, waits for approval.">
 </picture>
 
-*This is a drawing of the planned terminal app, which isn't built yet. Side A is the recording, side B is the mix, and 1 to 4 mark what
-the agent did. The levels are from another test recording than the examples below. Today you use tapehand through your agent or from the
-shell. It can't play sound: listen in any player.*
+*This is a drawing of the planned terminal app, which isn't built yet. Side A is the recording, side B is the mix, 1 to 3 mark what the
+agent did, and 4 waits for you. The levels are from another test recording than the examples below. Today you use tapehand through your
+agent or from the shell. It can't play sound: listen in any player.*
 
 ## Install
 
@@ -85,7 +86,8 @@ agent, here for a short test recording, with a script making the agent's calls:
 | Measurements | Mix −16.0 LUFS, target −16 ±0.5: passed. True peak −1.3 dBTP, limit −1: passed. Music 5.0 dB down while someone speaks. |
 | The whole mix as `final.wav` | `needs_approval`: "a full render (no range) needs the user's approval in auto mode". Nothing is rendered. |
 
-**The final render waits for you.** To approve it, run it yourself, in the same folder:
+**The final render waits for you.** The agent is told so; tapehand doesn't ask you itself yet. To approve it, run it yourself, in the same
+folder:
 
 ```sh
 tapeh render episode.tapeh.json -o final.wav

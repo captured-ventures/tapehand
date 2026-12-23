@@ -1,6 +1,6 @@
  HHHHHHHH   ********************                    qqqqqqqqqqqqqqqqqqqqqqqqqqq
  11111111111  qqqqqqqq  qqqqqqq  qqqqqqqqq  qqqqqqq    222222222222222222222222
- Aqqqqqqqqqqqqqqqqqq                                                GGGGGGGGGGG
+ AA AA AA qqqqqqqqqqqqqqqqq                                         GGGGGGGGGGG
  ****** ****** ooooooooooooooooooooooooooccccccccoooooooooooooooooooooooooooooo
  qqqqqqqqqqq                             AA cccccccccccccccccccccccccc
  ****** ****** pqqq    q       q       q a     q       qq      qq     qq
@@ -21,4 +21,4 @@ jVVVV            vvvvvv vvv              avvvv  v  vvv
  w                                                                            w
  w  H           H          H                HHH                               w
  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
- ** qqqq  ** qqqqq  ***** qqqqqqq  * qqqqqqqq  * qqqqqq  * qqqq  * qqqq
+ ** qqqq  ** qqqqq  ***** qqqqqqq  * qqqqqqqq  * qqqqqqq  * qqqq  * qqqq

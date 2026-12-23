@@ -299,13 +299,14 @@ def screen(name, p, extra=()):
     known = {" ": {}, **p["ink"]}
     pad, w, h = 16, cols * W + 32, rows * H + 32
     jobs = []
+    colourless = "-ascii-" in name                                   # how it looks in the plainest terminal: no colour, ASCII only
     for mode in ("dark", "light", *extra):
         m = "light" if mode.startswith("light") else "dark"
         ground, plain, out = SHOWN[m], TEXT[m], []
         for r, (l, k) in enumerate(zip(lines, inks)):
             for c, (ch, i) in enumerate(zip(l, k)):
                 a, color = known[i], plain
-                if a.get("job") and mode != "nocolor":
+                if a.get("job") and mode != "nocolor" and not colourless:
                     t = p["jobs"][a["job"]][m]
                     color = ansi(t["ansi256"]) if mode.endswith("256") else t["hex"]
                 x, y = pad + c * W, pad + r * H
@@ -365,7 +366,7 @@ def mark_sheet():
     uni, asc = (grid(d / n, 40, 5, exact=False) for n in ("mark.txt", "mark-ascii.txt"))
     check_chars(d / "mark.txt", uni)
     check_chars(d / "mark-ascii.txt", asc, ascii_only=True)
-    pw, h, out, name_ink = 800, 560, [], {"dark": "#f2f2f2", "light": TEXT["light"]}
+    pw, h, out, name_ink = 800, 580, [], {"dark": "#f7ecd2", "light": "#2a2722"}     # as in marks.py
     tiny = {m: SCRATCH / f"mark-16-{m}.png" for m in name_ink}      # real 16 x 16 pictures, enlarged 8 times below
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(lambda m: raster(f'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">{inline(d / "mark-16.svg", 0, 0, 16, name_ink[m])[0]}</svg>',
@@ -382,7 +383,7 @@ def mark_sheet():
         out.append(f'<image href="{src}" x="{x0 + 48}" y="350" width="128" height="128" style="image-rendering:pixelated"/>')
         out.append(f'<image href="{src}" x="{x0 + 196}" y="462" width="16" height="16" style="image-rendering:pixelated"/>')
         out.append(text(x0 + 48, 512, "16 px, enlarged and real size", TEXT[m], 12))
-        for lines, y, label in ((uni, 276, "terminal"), (asc, 428, "terminal, ASCII")):
+        for lines, y, label in ((uni, 276, "terminal"), (asc, 432, "terminal, ASCII")):
             for r, l in enumerate(lines):
                 out += [cell(x0 + 340 + c * W, y + r * H, ch, ink, False) for c, ch in enumerate(l) if ch != " "]
             out.append(text(x0 + 340, y - 8, label, TEXT[m], 12))

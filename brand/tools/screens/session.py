@@ -2,15 +2,23 @@
 import wave
 from base import Canvas, EIGHTHS
 
-KEYS = (("←→", "move"), ("↑↓", "track"), ("enter", "details"), ("a", "requests"), ("u", "undo 3"))      # undo takes back the newest change, so it says which
+KEYS = (("←→", "move"), ("↑↓", "track"), ("enter", "details"), ("a", "requests"), ("u", "undo ┃3"))      # undo takes back the newest change, so it says which
 CUT = wave.CUT
 WAITS = "Render the whole mix to renders/final.wav."
 TRACKS = (("host", "voice", "V", "−13.7 LUFS", " −6.0 dBTP"), ("guest", "voice", "V", "−14.7 LUFS", " −6.9 dBTP"), ("music", "music", "M", "−22.7 LUFS", "−12.7 dBTP"))
 
 
-def recorded(n):
+def recorded(n, missing=""):
     """Side A: the loudest of the three tracks, over the 16.0 s as recorded."""
-    return [max(v) for v in zip(*(wave.peaks(t, 0, 16, n, ducked=False, mix_time=False) for t in ("host", "guest", "music")))]
+    return [max(v) for v in zip(*(wave.peaks(t, 0, 16, n, ducked=False, mix_time=False) for t in ("host", "guest", "music") if t != missing))]
+
+
+def legend(c, marks):
+    """Whose the numbered marks are: the first thing a newcomer has to know."""
+    col = 2
+    for n in marks:
+        col = c.put(3, col, f"┃{n}", "A") + 1
+    c.put(3, col, "done by the agent", "q")
 
 
 def ducked(c, row, x, n, word="ducked"):
@@ -28,13 +36,13 @@ def ducked(c, row, x, n, word="ducked"):
             start = None
 
 
-def sides(c, x, scale, tall=1, marks=(1, 2), top=4):
-    """Side A above side B, both at scale columns a second. Returns the row below."""
+def sides(c, x, scale, tall=1, marks=(1, 2), top=4, clips=False, missing=""):
+    """Side A above side B, both at scale columns a second. clips: a line above each track that names its file. Returns the row below."""
     at = lambda s: x + int(s * scale + 1e-9)
     c0, c1 = at(CUT[0]), at(CUT[1])
     r = top + tall - 1
     c.parts(top, 2, ("Side A", "*"), " ", ("16.0 s", "*"))
-    values = recorded(16 * scale)
+    values = recorded(16 * scale, missing)
     if tall == 1:
         for i, v in enumerate(values):
             c.put(r, x + i, EIGHTHS[max(1, min(8, round(v / .52 * 8 + .5)))], "o")
@@ -55,10 +63,16 @@ def sides(c, x, scale, tall=1, marks=(1, 2), top=4):
     ruler, r = r + 1, r + 2
     for name, ink, rows in (("host", "v", tall + 1), ("guest", "v", tall + 1), ("music", "m", tall)):
         c.put(r + 1, 2, name, ink.upper())
-        r += rows
-        c.lane(r, x, wave.peaks(name, 0, 14, 14 * scale), ink, rows, .52 * rows / (tall + 1))      # the same scale on every track
         if name == "host":
-            c.put(r - rows + 1, 1, "►", "j")
+            c.put(r + 1, 1, "►", "j")
+        if clips:
+            r += 1
+            c.put(r, x, "├" + f"{name}.wav ".ljust(14 * scale - 2, "─") + "┤", ink)
+        r += rows
+        if name == missing:
+            c.put(r, x, f"{name}.wav not found", "x")
+        else:
+            c.lane(r, x, wave.peaks(name, 0, 14, 14 * scale), ink, rows, .52 * rows / (tall + 1))      # the same scale on every track
     if 1 in marks:                                      # the join, through everything on side B
         for row in range(ruler, r + 1):
             c.put(row, c0, "╂" if row == ruler + 1 else "┃", "a")
@@ -68,7 +82,7 @@ def sides(c, x, scale, tall=1, marks=(1, 2), top=4):
     return r + 2
 
 
-def card(c, top, mix=("−16.0 LUFS", " −7.9 dBTP"), notes=None, verdict=("both fine", "G")):
+def card(c, top, mix=("−16.0 LUFS", " −7.9 dBTP"), notes=None, verdict=("both fine", "G"), missing=""):
     """The card that lies in the cassette's box: one line per track, then the mix and its targets."""
     notes = notes or {}
     c.box(top, 2, top + 6, 79)
@@ -79,8 +93,9 @@ def card(c, top, mix=("−16.0 LUFS", " −7.9 dBTP"), notes=None, verdict=("bot
         c.put(r, col["track"], name, ink)
         c.put(r, col["kind"], kind)
         c.put(r, col["level"], "0.0 dB")
-        c.put(r, col["loud"], loud)
-        c.put(r, col["peak"], peak)
+        if name != missing:
+            c.put(r, col["loud"], loud)
+            c.put(r, col["peak"], peak)
         c.parts(r, col["notes"], *notes.get(name, ()))
     c.put(top + 4, col["track"], "mix", "*")
     c.put(top + 4, col["loud"], mix[0], "*")
@@ -96,25 +111,32 @@ def card(c, top, mix=("−16.0 LUFS", " −7.9 dBTP"), notes=None, verdict=("bot
 def small(state="", ascii_only=False):
     c = Canvas(80, 24, ascii_only)
     marks = {"working": (1, 2), "failed": (1, 2)}.get(state, (1, 2, 3))
-    notes = {"music": (("┃2", "A"), " ducks under voices"), "mix": (("┃3", "A"), " set by the agent") if 3 in marks else ()}
+    missing = "music" if state == "problem" else ""
+    notes = {"music": (("┃2", "A"), " ducks under voices"), "mix": (("┃3", "A"), " set to −16 LUFS") if 3 in marks else ()}
     if state == "working":
-        c.frame("Session", (*KEYS[:2], KEYS[3], ("esc", "stop the agent")), agent="Claude Code is working", agent_ink="A", waiting=0)
+        c.frame("Session", (*KEYS[:2], KEYS[3], ("x", "stop the agent")), agent="Claude Code is working", agent_ink="A", waiting=0)
         notes["mix"] = (("┃3", "A"), " being set now")
         mix, verdict = ("measuring", "measuring"), ("not checked yet", "q")
     elif state == "failed":
-        c.frame("Session", (*KEYS[:4], ("u", "undo 2")), waiting=0)
+        c.frame("Session", (*KEYS[:4], ("u", "undo ┃2")), waiting=0)
         mix, verdict = ("−18.2 LUFS", "−10.1 dBTP"), ("loudness failed", "X")
+    elif state == "problem":                            # the render that waited is gone: it couldn't be made without the file
+        c.frame("Session", KEYS, waiting=0)
+        notes["music"] = (("file missing", "X"),)
+        mix, verdict = ("not measured", "not measured"), ("can't be checked", "q")
     else:
         c.frame("Session", KEYS)
         mix, verdict = ("−16.0 LUFS", " −7.9 dBTP"), ("both fine", "G")
-    c.parts(3, 2, ("┃", "A"), (" done by the agent", "q"))
+    legend(c, marks)
     if state == "failed":
         c.right(3, " 1 check failed ", "3")
+    elif state == "problem":
+        c.right(3, " 1 problem ", "3")
     elif state == "working":
         c.right(3, "No problems so far", "q")
     else:
         c.right(3, "No problems", "G")
-    below = sides(c, 16, 4, marks=marks)
+    below = sides(c, 16, 4, marks=(1,) if missing else marks, missing=missing)
     if state == "waiting":
         c.box(below + 1, 2, 23, 79, ink="w")
         c.put(below + 1, 4, " ▙▟ 4 waits for you ", "W")
@@ -124,11 +146,15 @@ def small(state="", ascii_only=False):
             c.parts(below + r, 5, (what, "q"), "  ", (value, "*"), "  ", (target.ljust(15), "t"), "  ", ("fine", "G"))
         c.parts(22, 5, ("y", "H"), " approve   ", ("n", "H"), " reject   ", ("l", "H"), " listen first   ", ("esc", "H"), " decide later")
     else:
-        card(c, below + 1, mix, notes, verdict)
+        card(c, below + 1, mix, notes, verdict, missing)
         if state == "working":
             c.parts(23, 2, ("┃3 now", "A"), "  Setting the mix to −16 LUFS, with peaks no higher than −1 dBTP.")
         elif state == "failed":
-            c.parts(23, 2, ("failed", "X"), "  Loudness −18.2 LUFS, target −16 ±0.5: too quiet by 2.2 LU.")
+            c.parts(22, 2, ("failed", "X"), "  Loudness −18.2 LUFS, target −16 ±0.5: too quiet by 2.2 LU.")
+            c.parts(23, 2, ("next", "*"), "    Tell Claude Code: bring the mix to −16 LUFS.")
+        elif state == "problem":
+            c.parts(22, 2, ("problem", "X"), "  music.wav isn't there, so the mix can't be rendered.")
+            c.parts(23, 2, ("next", "*"), "     Put it back, or tell Claude Code which file to use instead.")
         else:
             c.parts(23, 2, ("▙▟ 4 waits for you", "W"), "  ", (WAITS, "*"), "  ", ("a", "H"), (" to decide", "q"))
     return c.save("session" + (f"-{state}" if state else "") + ("-ascii" if ascii_only else ""))
@@ -137,9 +163,9 @@ def small(state="", ascii_only=False):
 def large():
     c = Canvas(120, 40)
     c.frame("Session", (*KEYS[:3], ("space", "listen"), *KEYS[3:]))
-    c.parts(3, 2, ("┃", "A"), (" done by the agent", "q"))
+    legend(c, (1, 2, 3))
     c.right(3, "No problems", "G")
-    r = sides(c, 16, 6, tall=2, top=5) + 1
+    r = sides(c, 16, 6, tall=2, clips=True) + 1
     # the card, with a column for everything there is to know about a track
     c.box(r, 2, r + 6, 119)
     col = dict(track=4, kind=12, level=20, pan=29, mute=38, effects=45, loudness=55, peak=69, notes=84)
@@ -153,7 +179,7 @@ def large():
     c.put(r + 4, col["track"], "mix", "*")
     c.put(r + 4, col["loudness"], "−16.0 LUFS", "*")
     c.put(r + 4, col["peak"], " −7.9 dBTP", "*")
-    c.parts(r + 4, col["notes"], ("┃3", "A"), " set by the agent")
+    c.parts(r + 4, col["notes"], ("┃3", "A"), " set to −16 LUFS")
     c.put(r + 5, col["track"], "target", "q")
     c.put(r + 5, col["loudness"], "−16 ±0.5", "t")
     c.right(r + 5, "limit −1 dBTP", "t", end=78)
@@ -179,13 +205,13 @@ def no_project():
     c = Canvas()
     c.frame("Session", (("n", "new project here"), ("o", "open another folder"), ("5", "setup")), project="no project in this folder", length="", agent="no agent connected", waiting=0)
     c.put(5, 4, "There is no project in this folder yet.", "*")
-    c.put(6, 4, "A project is one small file. It lists your recordings, and it keeps the")
-    c.put(7, 4, "cuts and settings, so that your recordings stay as they are.")
+    c.put(6, 4, "A project is one small file. It lists your recordings and keeps the")
+    c.put(7, 4, "cuts and settings: in that file, not in your recordings.")
     c.put(10, 4, "Let your agent start one", "H")
-    c.put(11, 4, "Connect Claude Code, once, in this folder:")
+    c.put(11, 4, "Connect Claude Code, once. In another terminal, in this folder:")
     c.put(12, 6, "claude mcp add tapeh -- tapeh mcp show.tapeh.json --auto-mode", "*")
     c.put(13, 4, "Then tell it what you have and what you want to hear.")
-    c.put(16, 4, "Or start one yourself", "H")
+    c.put(16, 4, "Or start one yourself, in another terminal", "H")
     c.put(17, 6, "tapeh init show.tapeh.json", "*")
     c.put(18, 6, "tapeh add-track show.tapeh.json host.wav --role voice", "*")
     c.put(21, 4, "The project opens here as soon as the file exists.", "q")
@@ -216,8 +242,9 @@ def video():
         c.put(9, at(a), "├" + (name + " ").ljust(at(b) - at(a) - 2, "─") + "┤", "v")
     c.lane(11, x, wave.columns(vo, 0, 20, 60), "v", 2, .47)
     c.put(12, 2, "music", "M")
-    c.put(12, x, "├" + "looped on the bar, to the end of the picture ".ljust(58, "─") + "┤", "m")
-    c.lane(13, x, wave.columns(lambda t: wave.bed(t, .26) * (10 ** (-9.8 / 20) if speaks(t) else 1), 0, 20, 60), "m", 1, .28)
+    c.put(12, x, "├" + "looped on the bar, to the end of the picture ".ljust(49, "─") + " fade ╲╲╲┤", "m")
+    c.put(12, x + 51, "fade ╲╲╲", "f")
+    c.lane(13, x, wave.columns(lambda t: wave.bed(t, .26) * (10 ** (-9.8 / 20) if speaks(t) else 1) * min(1, 20 - t), 0, 20, 60), "m", 1, .28)
     c.put(14, 2, "9.8 dB down", "d")
     for a, b, _ in lines:
         c.put(14, at(a), "└" + "ducked".center(at(b) - at(a) - 2, "─") + "┘", "d")
@@ -238,6 +265,6 @@ def video():
 
 
 if __name__ == "__main__":
-    for state in ("", "working", "waiting", "failed"):
+    for state in ("", "working", "waiting", "failed", "problem"):
         print(small(state))
     print(small(ascii_only=True), large(), no_project(), video(), sep="\n")

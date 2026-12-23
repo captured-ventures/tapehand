@@ -1,10 +1,10 @@
  tapehand   interview.tapeh.json   14.0 s           Claude Code connected, idle 
  1 Session  2 Listen  [3 Agent]  4 Plugins  5 Setup               nothing waits 
- ┃ done by the agent, with the same number as on Session        1 check failed  
+ ┃1 ┃2 done by the agent, numbered as on Session                1 check failed  
                                                                                 
  ┌─ failed ───────────────────────────────────────────────────────────────────┐ 
  │  Loudness −18.2 LUFS, target −16 ±0.5: too quiet by 2.2 LU.                │ 
- │  next  Nothing sets the loudness of the mix yet. Ask the agent to go on.   │ 
+ │  next  Tell Claude Code: bring the mix to −16 LUFS.                        │ 
  └────────────────────────────────────────────────────────────────────────────┘ 
                                                                                 
      who    what changed                before                now               
@@ -21,4 +21,4 @@
  │ music under voices   6.3 dB down     4 dB down or more         passed      │ 
  └────────────────────────────────────────────────────────────────────────────┘ 
                                                                                 
- ↑↓ change  enter details  a requests  u undo 2  ? keys  q quit                 
+ ↑↓ change  enter details  a requests  u undo ┃2  ? keys  q quit                

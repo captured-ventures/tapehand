@@ -9,8 +9,8 @@
 ►vo               ├line1.wav ┤          ├line2.wav ───┤                         
                   ▅▇ ▂▄▄▁ ▁▃▆▅           ▂▅▅▃ ▆▄▂ ▄  ▂▄▂                        
                ▁▁▁████████████▁▁▁▁▁▁▁▁▁▁▇████████▆█▇████▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁     
- music         ├looped on the bar, to the end of the picture ─────────────┤     
-               ▇▇▆▂▂▂▂▂▂▂▂▂▂▂▂▇▆▇▇▇▆▆▇▆▇▅▂▂▂▂▂▂▂▂▂▂▂▂▂▂▅▇▇▇▇▆▇▆▇▇▆▇▆▇▇▆▇▆▇▅     
+ music         ├looped on the bar, to the end of the picture ──── fade ╲╲╲┤     
+               ▇▇▆▂▂▂▂▂▂▂▂▂▂▂▂▇▆▇▇▇▆▆▇▆▇▅▂▂▂▂▂▂▂▂▂▂▂▂▂▂▅▇▇▇▇▆▇▆▇▇▆▇▆▇▇▆▇▆▄▂     
  9.8 dB down      └──ducked──┘          └────ducked───┘                         
                                                                                 
  ┌ track ─ kind ── level ─── effects ─────── notes ───────────────────────────┐ 

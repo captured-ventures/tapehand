@@ -1,20 +1,22 @@
  HHHHHHHH   ********************                                                            qqqqqqqqqqqqqqqqqqqqqqqqqqq
  11111111111  qqqqqqqq  qqqqqqq  qqqqqqqqq  qqqqqqq                                            222222222222222222222222
- Aqqqqqqqqqqqqqqqqqq                                                                                        GGGGGGGGGGG
-
+ AA AA AA qqqqqqqqqqqqqqqqq                                                                                 GGGGGGGGGGG
  ****** ******    ooooooooo  oooo    oo ooooooooooo   cccccccccccc  oo oo    o    ooo        oooo      ooooo
                oooooooooooooooooooooooooooooooooooooooccccccccccccooooooooooooooooooooooooooooooooooooooooooooo
  qqqqqqqqqqq                                          AA cccccccccccccccccccccccccc
 
  ****** ****** pqqq  q     q     q     q     q     q  a  q     q     q     qq    qq    qq    qq   qq
  qqqqqqq       lllllllllllllllllllllllllllllllllllllllallllllllllllllllllllllllllllllllllllllllllll
-jVVVV             vvvvvv vv  vvv                      a    vv
+jVVVV          vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvavvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+                  vvvvvv vv  vvv                      a    vv
                  vvvvvvvvvvvvvvvv                     a vvvvvv vvvvvvvvvvv
                lvvvvvvvvvvvvvvvvvvvvllllllllllllllllllavvvvvvvvvvvvvvvvvvvvllllllllllllllllllllllll
- VVVVV                                   vvv vv vvv   a                                     vvvv
+ VVVVV         vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvavvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+                                         vvv vv vvv   a                                     vvvv
                                      vvvvvvvvvvvvvvv  a                     vvvvvvvvv vv   vvvvvv
                llllllllllllllllllllllvvvvvvvvvvvvvvvvlalllllllllllllllllllllvvvvvvvvvvvvvvvvvvvvvll
- MMMMM         mm                   m                mam                   m
+ MMMMM         mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmammmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm
+               mm                   m                mam                   m
                mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmammmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm
  AA ddddddddddd  ddddddddddddddddddd dddddddddddddddd   ddddddddddddddddddd ddddddddddddddddddddd
 
@@ -35,6 +37,4 @@ jVVVV             vvvvvv vv  vvv                      a    vv
  WWWW WWWWWWWWWWWWWWW******************************************                                    Hqqqqqqqqqq
 
  qqqqqqqccccccc  ffffffff  ddddddddddd  ooooooooo  sssssssssssss  pppppp  aaaaaaa  yyyyy  wwwwwwww
-
-
- ** qqqq  ** qqqqq  ***** qqqqqqq  ***** qqqqqq  * qqqqqqqq  * qqqqqq  * qqqq  * qqqq
+ ** qqqq  ** qqqqq  ***** qqqqqqq  ***** qqqqqq  * qqqqqqqq  * qqqqqqq  * qqqq  * qqqq

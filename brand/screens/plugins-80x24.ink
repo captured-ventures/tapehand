@@ -1,24 +1,24 @@
  HHHHHHHH   ********************                    qqqqqqqqqqqqqqqqqqqqqqqqqqq
  qqqqqqqqq  qqqqqqqq  qqqqqqq  11111111111  qqqqqqq    222222222222222222222222
- *********************                                   qqqqqqqqqqqqqqqqqqqqqq
+ *****************                                       qqqqqqqqqqqqqqqqqqqqqq
 
- *************              q  llJJJJJJJJJJJJJJJJJJJJJJJlllllllllllllllqqqqqqll
- *********                  q  l  qqqqqqqqqqq                                 l
-  j***********                 l  qqqqqqqqqqq                                 l
-                               l                                              l
-                               l jJJJJJ      J *****  J  qqqqqqqqqqqqqqqqq    l
+ *******                    q  llJJJJJJJJJJJJJJJJJJJJJJJlllllllllllllllqqqqqqll
+                               l  qqqqqqqqqqq                                 l
+ ***                      qqq  l  qqqqqqqqqqq                                 l
+                               l  qqqqqqqqqqq                                 l
+   qqqqqqqqqqqq                l                                              l
+ **************             q  l jJJJJJ      J *****  J  qqqqqqqqqqqqqqqqq    l
                                l               ******    qqqqqqqqqqqqqqqqqqq  l
- ***                      qqq  l               ***       qqqqqqqqqqqqqqq      l
+                               l               ***       qqqqqqqqqqqqqqq      l
                                l                                              l
-   qqqqqqqqqqqq                l  HHHHHHHHHHH                                 l
- ********                   q  l  HHHHHHHHHHH                                 l
-                               l  HHHHHHHHHHH                                 l
+ ************************** q  l  HHHHHHHHHHH                                 l
+  SSSSSSSSSSSSSSSSSSSSSSS      l  HHHHHHHHHHH                                 l
+ ****************           q  l  HHHHHHHHHHH                                 l
                                l  HHHHHHHHHHH                                 l
  ******************         q  l  qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq       l
    iiiiiiiiiiiiii              llllllllllllllllllllllllllllllllllllllllllllllll
 
  IIIIIII
 
-
- AAAAAA                                           Hqqqqqqqqqqqqqqqqqqqqqqqqqqq
+ AAAAAA                                       Hqqqqqqqqqqqqqqqqqqqqqqqqqqq
  ** qqqqqqq  ** qqqqqq  ***** qqqq  ***** qqqq  * qqqqqqqq  * qqqq  * qqqq

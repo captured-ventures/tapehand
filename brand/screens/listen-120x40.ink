@@ -15,7 +15,7 @@
  JJJJJJJ                                              a
                                                       a
                                                       a
-                                                   ssssssssssssssssss ssssssssssssssss
+                                                   ssssssssssssssssss ssssssssssssssssss
 
  lqqqqqqqlqqqqqqqlqqqqqqqqqqqlllllllllllllllllllllllllllllllllllllllllttttttttttlqqqqqqqqqqqllllllllllqqqqqqqllllllllll
  ljVVVV            gggggggggggggggggggggggggggggggggggggggggggggggggggglllllllT                                       l
@@ -37,4 +37,4 @@
 
 
 
- ***** qqqqq  ** qqqq  ** qqqqq  * qqqqq  * qqqqqqqqq  *** qqqq  * qqqqqq  * qqqqqqqq  * qqqqqq  * qqqq  * qqqq
+ ***** qqqqq  ** qqqq  ** qqqqq  * qqqqq  * qqqqqqqqq  *** qqqq  * qqqqqq  * qqqqqqqq  * qqqqqqq  * qqqq  * qqqq
