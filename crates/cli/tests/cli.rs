@@ -659,6 +659,52 @@ fn human_output_of_write_ops() {
     assert!(String::from_utf8_lossy(&o.stdout).contains("dry run: nothing written"));
 }
 
+#[test]
+fn human_output_prints_notes() {
+    let s = Scratch::new("human-notes");
+    s.wav("host.wav", 1, SampleFormat::Pcm16, &sine(1000.0, -20.0, 2 * 48_000));
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../media/tests/data");
+    std::fs::copy(data.join("stream.aac"), s.proj().join("audio/stream.aac")).unwrap();
+    let p = s.proj().join("v.tapeh.json");
+    let ps = p.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let o = s.cmd(args);
+        assert!(o.status.success(), "{args:?}: {}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+
+    // Commands without notes print none.
+    assert!(!run(&["init", ps]).contains("note:"));
+    assert!(!run(&["add-track", ps, "audio/host.wav", "--role", "voice"]).contains("note:"));
+    assert!(!run(&["edit", ps, "cut", "0.1s", "0.2s", "--dry-run"]).contains("note:"));
+
+    // add-track on a raw AAC file prints its encoder-delay note.
+    let out = run(&["add-track", ps, "audio/stream.aac", "--role", "music"]);
+    let aac_note = "note: audio/stream.aac: the file doesn't say how much silence its encoder put in front";
+    assert!(out.lines().last().is_some_and(|l| l.starts_with(aac_note)), "{out}");
+
+    assert!(!run(&["master", ps, "--length", "12s"]).contains("note:"));
+
+    // clip past the end of the program prints both the informational note and the warning.
+    let clip = run(&["clip", ps, "add", "host", "--start", "40s"]);
+    let lines: Vec<&str> = clip.lines().collect();
+    assert!(lines.len() >= 2, "{clip}");
+    assert_eq!(lines[lines.len() - 2], "note: track \"host\" now plays only its clips (without any it plays its whole file from the start)", "{clip}");
+    assert_eq!(lines[lines.len() - 1], "note: the clip runs 30.00 s past the end of the program and is cut off there", "{clip}");
+
+    // edit on a project with a fixed length prints its sync warning, on a dry run too.
+    let before = std::fs::read(&p).unwrap();
+    let cut_note = "note: this project has a fixed length (a video's, say): a cut moves everything after it earlier, so it no longer lines up with the picture";
+    let dry = run(&["edit", ps, "cut", "1s", "2s", "--dry-run"]);
+    assert!(dry.contains("(dry run: nothing written)") && dry.lines().last() == Some(cut_note), "{dry}");
+    assert_eq!(std::fs::read(&p).unwrap(), before, "dry run writes nothing");
+    let cut = run(&["edit", ps, "cut", "1s", "2s"]);
+    assert_eq!(cut.lines().last(), Some(cut_note), "{cut}");
+    // JSON still carries the note under report.notes.
+    let r = report(&s.cmd(&["edit", ps, "cut", "3s", "4s", "--dry-run", "--json"]));
+    assert_eq!(r["report"]["notes"], serde_json::json!([cut_note.strip_prefix("note: ").unwrap()]));
+}
+
 // ---- Stage 4b: analyze, detect, diff, two-pass loudness, render --range, plan files ----
 
 /// Two voices taking turns with a 2 s pause in the middle, rendered loudness-normalized;
