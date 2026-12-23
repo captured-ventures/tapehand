@@ -1,0 +1,13 @@
+# The workflows name each action by its commit, so that nobody can change what they run by moving a tag. Such an action gets no
+# security alerts from GitHub, so Dependabot looks for newer versions of all of them and opens one pull request.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    cooldown:
+      default-days: 7 # a bad release is usually found within days

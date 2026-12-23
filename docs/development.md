@@ -114,6 +114,10 @@ To publish a release: set `version` in `Cargo.toml` (and run a build, for `Cargo
 and push the tag `v<version>`. The Release workflow does the rest, and publishes nothing if the install scripts fail with the new
 archives. The scripts themselves stay as they are.
 
+The workflows name every action by its full commit, with the version behind it: `actions/checkout@3d3c42e… # v7.0.1`. A tag can be
+moved to other code, a commit can't. Once a month, Dependabot opens one pull request with the newer versions
+(`.github/dependabot.yml`). `dtolnay/rust-toolchain` has to be a commit from its `master` branch: the others disappear in time.
+
 ## Where it comes from
 
 The mixing engine (`crates/core`, `crates/engine`), the grammar for control targets (`crates/addr`) and the beginnings of the

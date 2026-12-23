@@ -43,7 +43,7 @@ jobs:
       # GitHub's virtual Macs are too slow for the real-time test (crates/engine/tests/selftest.rs)
       TAPEHAND_SLOW_MACHINE: ${{ github.event.pull_request.head.repo.fork && matrix.name == 'macos' && '1' || '' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # First, because they take seconds. With made-up archives; release.yml tries the scripts with the real ones.
       - name: the install script for macOS and Linux
@@ -63,9 +63,11 @@ jobs:
           pwsh -NoProfile -File install\test.ps1
 
       # The workspace pins no rust-version; development uses Rust 1.100 stable.
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # Includes the engine's numeric selftest (crates/engine/tests/selftest.rs), which runs the
       # real-time engine thread with two test tones; no audio devices are needed.
