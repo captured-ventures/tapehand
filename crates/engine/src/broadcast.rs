@@ -313,11 +313,15 @@ pub struct BroadcastStrip {
     rel_db_per_sample: f32,
     deess_on: bool,
     deess_th_db: f32,
+    /// Conservative linear ratio guard: below this, `deess_tgt` is strictly 0 (skips two `ln`s).
+    deess_lin_guard: f32,
     lf_on: bool,
     hf_on: bool,
     hf_dial: f32,
     exp_on: bool,
     exp_th_dbfs: f32,
+    /// Conservative linear power guard: above this, `exp_tgt` is strictly 0 (skips `ln`).
+    exp_pow_guard: f32,
     exp_ratio_m1: f32,
     out_db_tgt: f32,
 
@@ -363,6 +367,8 @@ pub struct BroadcastStrip {
     hf_ms_full: f32,
     hf_db_s: f32,
     hf_g: f32,
+    /// True while every filter pair has identical L and R state (only channel 0 runs on mono).
+    mono_synced: bool,
 }
 
 impl BroadcastStrip {
@@ -379,11 +385,13 @@ impl BroadcastStrip {
             rel_db_per_sample: 0.0,
             deess_on: false,
             deess_th_db: 0.0,
+            deess_lin_guard: 0.0,
             lf_on: false,
             hf_on: false,
             hf_dial: 0.0,
             exp_on: false,
             exp_th_dbfs: 0.0,
+            exp_pow_guard: 0.0,
             exp_ratio_m1: 0.0,
             out_db_tgt: 0.0,
             a_param: coef(PARAM_SMOOTH_TAU_S),
@@ -423,6 +431,7 @@ impl BroadcastStrip {
             hf_ms_full: 0.0,
             hf_db_s: 0.0,
             hf_g: 0.0,
+            mono_synced: true,
         };
         s.update_params(true);
         // Start at the targets (no fade from unity on first use).
@@ -466,6 +475,7 @@ impl BroadcastStrip {
         }
         self.deess_on = deess_on;
         self.deess_th_db = -DEESS_DB_PER_STEP * dth;
+        self.deess_lin_guard = (self.deess_th_db / LN_POW_DB).exp() * 0.999;
 
         // LF DETAIL: on OFF the last curve is kept and crossfaded out (no 8 dB step).
         let lf = v(p::LF_DETAIL);
@@ -490,6 +500,7 @@ impl BroadcastStrip {
         if !exp_on && self.exp_on { self.ms_exp = 0.0; }
         self.exp_on = exp_on;
         self.exp_th_dbfs = et + DBU_TO_DBFS;
+        self.exp_pow_guard = (self.exp_th_dbfs / LN_POW_DB).exp() * 1.001;
         self.exp_ratio_m1 = v(p::EXP_RATIO) - 1.0;
 
         self.out_db_tgt = v(p::OUTPUT);
@@ -549,112 +560,237 @@ impl AudioEffect for BroadcastStrip {
         let mut pk_in = 0.0f32;
         let mut pk_out = 0.0f32;
 
-        for i in 0..n {
-            let mut l = left[i];
-            let mut r = right[i];
-            l = if l.is_finite() { l.clamp(-IN_CLAMP, IN_CLAMP) } else { 0.0 };
-            r = if r.is_finite() { r.clamp(-IN_CLAMP, IN_CLAMP) } else { 0.0 };
+        let settled = self.trim_s == self.trim_tgt
+            && self.out_db_s == self.out_db_tgt
+            && self.makeup_s == makeup_tgt
+            && (!self.hpf_active || self.hpf_mix == hpf_tgt)
+            && (!self.lf_active || self.lf_mix == lf_tgt);
 
-            // ---- trim ----
-            smooth(&mut self.trim_s, self.trim_tgt, self.a_param, 1.0e-7);
-            l *= self.trim_s;
-            r *= self.trim_s;
-            pk_in = pk_in.max(l.abs()).max(r.abs());
+        let is_mono = self.mono_synced
+            && left[..n].iter().zip(&right[..n]).all(|(a, b)| a.to_bits() == b.to_bits());
+        if !is_mono && self.mono_synced {
+            // Sync channel 1 filter states from channel 0 before leaving the mono fast path.
+            self.hpf1[1] = self.hpf1[0];
+            self.hpf2[1] = self.hpf2[0];
+            self.deess_hp[1] = self.deess_hp[0];
+            self.lf_boost[1] = self.lf_boost[0];
+            self.lf_cut[1] = self.lf_cut[0];
+            self.hf_hp[1] = self.hf_hp[0];
+            self.mono_synced = false;
+        }
 
-            // ---- HPF (crossfaded toggle) ----
-            if self.hpf_active {
-                let hl = self.hpf2[0].run(&self.c_hpf2, self.hpf1[0].run(&self.c_hpf1, l as f64)) as f32;
-                let hr = self.hpf2[1].run(&self.c_hpf2, self.hpf1[1].run(&self.c_hpf1, r as f64)) as f32;
-                smooth(&mut self.hpf_mix, hpf_tgt, self.a_param, 1.0e-6);
-                l += (hl - l) * self.hpf_mix;
-                r += (hr - r) * self.hpf_mix;
-            }
+        if is_mono {
+            for i in 0..n {
+                let mut l = left[i];
+                l = if l.is_finite() { l.clamp(-IN_CLAMP, IN_CLAMP) } else { 0.0 };
 
-            // ---- detectors (pre-VCA, stereo linked) ----
-            let pw = (l * l).max(r * r);
+                if !settled { smooth(&mut self.trim_s, self.trim_tgt, self.a_param, 1.0e-7); }
+                l *= self.trim_s;
+                pk_in = pk_in.max(l.abs());
 
-            // Compressor: level + DRIVE into a fixed threshold.
-            if self.comp_on {
-                self.ms_comp += (2.0 * pw - self.ms_comp) * self.a_comp_det;
-                let e = pow_db(self.ms_comp) + self.drive_db - self.comp_t0_dbfs;
-                let tgt = comp_curve(e);
-                if tgt > self.gr_comp {
-                    // Program dependence keys on the LEVEL increase: how far the detector level
-                    // is above the level the current GR corresponds to (inverse knee curve).
-                    let d = e - comp_curve_inv(self.gr_comp);
-                    let x = d / COMP_ATT_KNEE_DB;
-                    let tau = (COMP_ATT_SLOW_S / (1.0 + x * x)).max(COMP_ATT_FAST_S);
-                    self.gr_comp += (tgt - self.gr_comp) * (DT / tau);
-                } else {
-                    self.gr_comp = (self.gr_comp - self.rel_db_per_sample).max(tgt);
+                if self.hpf_active {
+                    let hl = self.hpf2[0].run(&self.c_hpf2, self.hpf1[0].run(&self.c_hpf1, l as f64)) as f32;
+                    if !settled { smooth(&mut self.hpf_mix, hpf_tgt, self.a_param, 1.0e-6); }
+                    l += (hl - l) * self.hpf_mix;
                 }
-            } else if self.gr_comp != 0.0 {
-                smooth(&mut self.gr_comp, 0.0, self.a_param, 1.0e-4);
-            }
 
-            // De-esser: HP'd copy vs full band (level independent), wideband reduction.
-            let deess_tgt = if self.deess_on {
-                let sl = self.deess_hp[0].run(&self.c_deess, l as f64) as f32;
-                let sr = self.deess_hp[1].run(&self.c_deess, r as f64) as f32;
-                self.ms_s += ((sl * sl).max(sr * sr) - self.ms_s) * self.a_deess_det;
-                self.ms_f += (pw - self.ms_f) * self.a_deess_det;
-                let ratio_db = pow_db(self.ms_s) - pow_db(self.ms_f + DEESS_FLOOR_POWER);
-                ((ratio_db - self.deess_th_db) * DEESS_SLOPE).clamp(0.0, DEESS_MAX_GR_DB)
-            } else { 0.0 };
-            if deess_tgt > self.gr_deess {
-                self.gr_deess += (deess_tgt - self.gr_deess) * self.a_deess_att;
-            } else if self.gr_deess != 0.0 {
-                self.gr_deess = (self.gr_deess - DEESS_REL_DB_S * DT).max(deess_tgt);
-            }
+                let pw = l * l;
 
-            // Expander (full band, pre-drive).
-            let exp_tgt = if self.exp_on {
-                self.ms_exp += (2.0 * pw - self.ms_exp) * self.a_exp_det;
-                ((self.exp_th_dbfs - pow_db(self.ms_exp)) * self.exp_ratio_m1).clamp(0.0, EXP_MAX_ATTEN_DB)
-            } else { 0.0 };
-            if exp_tgt > self.gr_exp {
-                let d = exp_tgt - self.gr_exp;
-                let rate = EXP_REL_DB_S * (1.0 + d / EXP_TRANS_DB) * DT;
-                self.gr_exp = (self.gr_exp + rate).min(exp_tgt);
-            } else if self.gr_exp != 0.0 {
-                smooth(&mut self.gr_exp, exp_tgt, self.a_exp_open, 1.0e-5);
-            }
+                if self.comp_on {
+                    self.ms_comp += (2.0 * pw - self.ms_comp) * self.a_comp_det;
+                    let e = pow_db(self.ms_comp) + self.drive_db - self.comp_t0_dbfs;
+                    let tgt = comp_curve(e);
+                    if tgt > self.gr_comp {
+                        let d = e - comp_curve_inv(self.gr_comp);
+                        let x = d / COMP_ATT_KNEE_DB;
+                        let tau = (COMP_ATT_SLOW_S / (1.0 + x * x)).max(COMP_ATT_FAST_S);
+                        self.gr_comp += (tgt - self.gr_comp) * (DT / tau);
+                    } else {
+                        self.gr_comp = (self.gr_comp - self.rel_db_per_sample).max(tgt);
+                    }
+                } else if self.gr_comp != 0.0 {
+                    smooth(&mut self.gr_comp, 0.0, self.a_param, 1.0e-4);
+                }
 
-            // ---- the one VCA ----
-            smooth(&mut self.out_db_s, self.out_db_tgt, self.a_param, 1.0e-5);
-            smooth(&mut self.makeup_s, makeup_tgt, self.a_param, 1.0e-5);
-            let gain_db = self.out_db_s + self.makeup_s - self.gr_comp - self.gr_deess - self.gr_exp;
-            if gain_db != 0.0 {
-                let g = (gain_db * DB_LN).exp();
-                l *= g;
-                r *= g;
-            }
+                let deess_tgt = if self.deess_on {
+                    let sl = self.deess_hp[0].run(&self.c_deess, l as f64) as f32;
+                    self.ms_s += (sl * sl - self.ms_s) * self.a_deess_det;
+                    self.ms_f += (pw - self.ms_f) * self.a_deess_det;
+                    if (self.ms_s + 1.0e-20) <= (self.ms_f + DEESS_FLOOR_POWER + 1.0e-20) * self.deess_lin_guard {
+                        0.0
+                    } else {
+                        let ratio_db = pow_db(self.ms_s) - pow_db(self.ms_f + DEESS_FLOOR_POWER);
+                        ((ratio_db - self.deess_th_db) * DEESS_SLOPE).clamp(0.0, DEESS_MAX_GR_DB)
+                    }
+                } else { 0.0 };
+                if deess_tgt > self.gr_deess {
+                    self.gr_deess += (deess_tgt - self.gr_deess) * self.a_deess_att;
+                } else if self.gr_deess != 0.0 {
+                    self.gr_deess = (self.gr_deess - DEESS_REL_DB_S * DT).max(deess_tgt);
+                }
 
-            // ---- LF DETAIL (static bells, crossfaded on/off) ----
-            if self.lf_active {
-                let wl = self.lf_cut[0].run(&self.c_lf_cut, self.lf_boost[0].run(&self.c_lf_boost, l as f64)) as f32;
-                let wr = self.lf_cut[1].run(&self.c_lf_cut, self.lf_boost[1].run(&self.c_lf_boost, r as f64)) as f32;
-                smooth(&mut self.lf_mix, lf_tgt, self.a_param, 1.0e-6);
-                l += (wl - l) * self.lf_mix;
-                r += (wr - r) * self.lf_mix;
-            }
+                let exp_tgt = if self.exp_on {
+                    self.ms_exp += (2.0 * pw - self.ms_exp) * self.a_exp_det;
+                    if self.ms_exp >= self.exp_pow_guard {
+                        0.0
+                    } else {
+                        ((self.exp_th_dbfs - pow_db(self.ms_exp)) * self.exp_ratio_m1).clamp(0.0, EXP_MAX_ATTEN_DB)
+                    }
+                } else { 0.0 };
+                if exp_tgt > self.gr_exp {
+                    let d = exp_tgt - self.gr_exp;
+                    let rate = EXP_REL_DB_S * (1.0 + d / EXP_TRANS_DB) * DT;
+                    self.gr_exp = (self.gr_exp + rate).min(exp_tgt);
+                } else if self.gr_exp != 0.0 {
+                    smooth(&mut self.gr_exp, exp_tgt, self.a_exp_open, 1.0e-5);
+                }
 
-            // ---- HF DETAIL (program-controlled shelf: y + g * HP1(y)) ----
-            if hf_run {
-                let hl = self.hf_hp[0].run(&self.c_hf, l as f64) as f32;
-                let hr = self.hf_hp[1].run(&self.c_hf, r as f64) as f32;
-                self.hf_ms_hp += ((hl * hl).max(hr * hr) - self.hf_ms_hp) * self.a_hf_det;
-                self.hf_ms_full += ((l * l).max(r * r) - self.hf_ms_full) * self.a_hf_det;
-                let gi = hf_g0 + hf_step * (i + 1) as f32;
-                l += gi * hl;
-                r += gi * hr;
-            }
+                if !settled {
+                    smooth(&mut self.out_db_s, self.out_db_tgt, self.a_param, 1.0e-5);
+                    smooth(&mut self.makeup_s, makeup_tgt, self.a_param, 1.0e-5);
+                }
+                let gain_db = self.out_db_s + self.makeup_s - self.gr_comp - self.gr_deess - self.gr_exp;
+                if gain_db != 0.0 {
+                    l *= (gain_db * DB_LN).exp();
+                }
 
-            l = safety_clip(l);
-            r = safety_clip(r);
-            pk_out = pk_out.max(l.abs()).max(r.abs());
-            left[i] = l;
-            right[i] = r;
+                if self.lf_active {
+                    let wl = self.lf_cut[0].run(&self.c_lf_cut, self.lf_boost[0].run(&self.c_lf_boost, l as f64)) as f32;
+                    if !settled { smooth(&mut self.lf_mix, lf_tgt, self.a_param, 1.0e-6); }
+                    l += (wl - l) * self.lf_mix;
+                }
+
+                if hf_run {
+                    let hl = self.hf_hp[0].run(&self.c_hf, l as f64) as f32;
+                    self.hf_ms_hp += (hl * hl - self.hf_ms_hp) * self.a_hf_det;
+                    self.hf_ms_full += (l * l - self.hf_ms_full) * self.a_hf_det;
+                    let gi = hf_g0 + hf_step * (i + 1) as f32;
+                    l += gi * hl;
+                }
+
+                l = safety_clip(l);
+                pk_out = pk_out.max(l.abs());
+                left[i] = l;
+            }
+            right[..n].copy_from_slice(&left[..n]);
+        } else {
+            for i in 0..n {
+                let mut l = left[i];
+                let mut r = right[i];
+                l = if l.is_finite() { l.clamp(-IN_CLAMP, IN_CLAMP) } else { 0.0 };
+                r = if r.is_finite() { r.clamp(-IN_CLAMP, IN_CLAMP) } else { 0.0 };
+
+                // ---- trim ----
+                if !settled { smooth(&mut self.trim_s, self.trim_tgt, self.a_param, 1.0e-7); }
+                l *= self.trim_s;
+                r *= self.trim_s;
+                pk_in = pk_in.max(l.abs()).max(r.abs());
+
+                // ---- HPF (crossfaded toggle) ----
+                if self.hpf_active {
+                    let hl = self.hpf2[0].run(&self.c_hpf2, self.hpf1[0].run(&self.c_hpf1, l as f64)) as f32;
+                    let hr = self.hpf2[1].run(&self.c_hpf2, self.hpf1[1].run(&self.c_hpf1, r as f64)) as f32;
+                    if !settled { smooth(&mut self.hpf_mix, hpf_tgt, self.a_param, 1.0e-6); }
+                    l += (hl - l) * self.hpf_mix;
+                    r += (hr - r) * self.hpf_mix;
+                }
+
+                // ---- detectors (pre-VCA, stereo linked) ----
+                let pw = (l * l).max(r * r);
+
+                // Compressor: level + DRIVE into a fixed threshold.
+                if self.comp_on {
+                    self.ms_comp += (2.0 * pw - self.ms_comp) * self.a_comp_det;
+                    let e = pow_db(self.ms_comp) + self.drive_db - self.comp_t0_dbfs;
+                    let tgt = comp_curve(e);
+                    if tgt > self.gr_comp {
+                        // Program dependence keys on the LEVEL increase: how far the detector level
+                        // is above the level the current GR corresponds to (inverse knee curve).
+                        let d = e - comp_curve_inv(self.gr_comp);
+                        let x = d / COMP_ATT_KNEE_DB;
+                        let tau = (COMP_ATT_SLOW_S / (1.0 + x * x)).max(COMP_ATT_FAST_S);
+                        self.gr_comp += (tgt - self.gr_comp) * (DT / tau);
+                    } else {
+                        self.gr_comp = (self.gr_comp - self.rel_db_per_sample).max(tgt);
+                    }
+                } else if self.gr_comp != 0.0 {
+                    smooth(&mut self.gr_comp, 0.0, self.a_param, 1.0e-4);
+                }
+
+                // De-esser: HP'd copy vs full band (level independent), wideband reduction.
+                let deess_tgt = if self.deess_on {
+                    let sl = self.deess_hp[0].run(&self.c_deess, l as f64) as f32;
+                    let sr = self.deess_hp[1].run(&self.c_deess, r as f64) as f32;
+                    self.ms_s += ((sl * sl).max(sr * sr) - self.ms_s) * self.a_deess_det;
+                    self.ms_f += (pw - self.ms_f) * self.a_deess_det;
+                    if (self.ms_s + 1.0e-20) <= (self.ms_f + DEESS_FLOOR_POWER + 1.0e-20) * self.deess_lin_guard {
+                        0.0
+                    } else {
+                        let ratio_db = pow_db(self.ms_s) - pow_db(self.ms_f + DEESS_FLOOR_POWER);
+                        ((ratio_db - self.deess_th_db) * DEESS_SLOPE).clamp(0.0, DEESS_MAX_GR_DB)
+                    }
+                } else { 0.0 };
+                if deess_tgt > self.gr_deess {
+                    self.gr_deess += (deess_tgt - self.gr_deess) * self.a_deess_att;
+                } else if self.gr_deess != 0.0 {
+                    self.gr_deess = (self.gr_deess - DEESS_REL_DB_S * DT).max(deess_tgt);
+                }
+
+                // Expander (full band, pre-drive).
+                let exp_tgt = if self.exp_on {
+                    self.ms_exp += (2.0 * pw - self.ms_exp) * self.a_exp_det;
+                    if self.ms_exp >= self.exp_pow_guard {
+                        0.0
+                    } else {
+                        ((self.exp_th_dbfs - pow_db(self.ms_exp)) * self.exp_ratio_m1).clamp(0.0, EXP_MAX_ATTEN_DB)
+                    }
+                } else { 0.0 };
+                if exp_tgt > self.gr_exp {
+                    let d = exp_tgt - self.gr_exp;
+                    let rate = EXP_REL_DB_S * (1.0 + d / EXP_TRANS_DB) * DT;
+                    self.gr_exp = (self.gr_exp + rate).min(exp_tgt);
+                } else if self.gr_exp != 0.0 {
+                    smooth(&mut self.gr_exp, exp_tgt, self.a_exp_open, 1.0e-5);
+                }
+
+                // ---- the one VCA ----
+                if !settled {
+                    smooth(&mut self.out_db_s, self.out_db_tgt, self.a_param, 1.0e-5);
+                    smooth(&mut self.makeup_s, makeup_tgt, self.a_param, 1.0e-5);
+                }
+                let gain_db = self.out_db_s + self.makeup_s - self.gr_comp - self.gr_deess - self.gr_exp;
+                if gain_db != 0.0 {
+                    let g = (gain_db * DB_LN).exp();
+                    l *= g;
+                    r *= g;
+                }
+
+                // ---- LF DETAIL (static bells, crossfaded on/off) ----
+                if self.lf_active {
+                    let wl = self.lf_cut[0].run(&self.c_lf_cut, self.lf_boost[0].run(&self.c_lf_boost, l as f64)) as f32;
+                    let wr = self.lf_cut[1].run(&self.c_lf_cut, self.lf_boost[1].run(&self.c_lf_boost, r as f64)) as f32;
+                    if !settled { smooth(&mut self.lf_mix, lf_tgt, self.a_param, 1.0e-6); }
+                    l += (wl - l) * self.lf_mix;
+                    r += (wr - r) * self.lf_mix;
+                }
+
+                // ---- HF DETAIL (program-controlled shelf: y + g * HP1(y)) ----
+                if hf_run {
+                    let hl = self.hf_hp[0].run(&self.c_hf, l as f64) as f32;
+                    let hr = self.hf_hp[1].run(&self.c_hf, r as f64) as f32;
+                    self.hf_ms_hp += ((hl * hl).max(hr * hr) - self.hf_ms_hp) * self.a_hf_det;
+                    self.hf_ms_full += ((l * l).max(r * r) - self.hf_ms_full) * self.a_hf_det;
+                    let gi = hf_g0 + hf_step * (i + 1) as f32;
+                    l += gi * hl;
+                    r += gi * hr;
+                }
+
+                l = safety_clip(l);
+                r = safety_clip(r);
+                pk_out = pk_out.max(l.abs()).max(r.abs());
+                left[i] = l;
+                right[i] = r;
+            }
         }
 
         self.hf_g = hf_g1;

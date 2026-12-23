@@ -76,13 +76,28 @@ pub struct Eq {
     cuts_on: bool,
     /// None: the band is at 0 dB.
     bands: [Option<Coefs>; BANDS],
+    /// Compacted active bands (coefs, state index) so `process` skips per-sample Option checks.
+    active: [(Coefs, usize); BANDS],
+    active_len: usize,
     state: [[Bq; 2]; BANDS],
     out: f32,
+    mono_synced: bool,
 }
 
 impl Eq {
     pub fn new(params: Arc<ParamBank>) -> Self {
-        let mut s = Self { params, last_gen: 0, cuts: Cuts::default(), cuts_on: false, bands: [None; BANDS], state: Default::default(), out: 1.0 };
+        let mut s = Self {
+            params,
+            last_gen: 0,
+            cuts: Cuts::default(),
+            cuts_on: false,
+            bands: [None; BANDS],
+            active: [(Coefs::default(), 0); BANDS],
+            active_len: 0,
+            state: Default::default(),
+            out: 1.0,
+            mono_synced: true,
+        };
         s.update();
         s
     }
@@ -107,22 +122,55 @@ impl Eq {
             if b.is_none() { *st = Default::default(); }
         }
         self.bands = new;
+        self.active_len = 0;
+        for (idx, b) in self.bands.iter().enumerate() {
+            if let Some(c) = b {
+                self.active[self.active_len] = (*c, idx);
+                self.active_len += 1;
+            }
+        }
         self.out = db_to_gain(v(p::OUTPUT));
+    }
+
+    fn process_channel(&mut self, ch: usize, x: &mut [f32]) {
+        const CHUNK: usize = tapehand_core::BLOCK_FRAMES;
+        let mut buf = [0.0f64; CHUNK];
+        for chunk in x.chunks_mut(CHUNK) {
+            let k = chunk.len();
+            let b = &mut buf[..k];
+            for (dst, &s) in b.iter_mut().zip(chunk.iter()) { *dst = clean(s) as f64; }
+            if self.cuts_on { self.cuts.run_slice(ch, b); }
+            for &(c, idx) in &self.active[..self.active_len] {
+                self.state[idx][ch].run_slice(&c, b);
+            }
+            if self.out == 1.0 {
+                for (dst, &y) in chunk.iter_mut().zip(b.iter()) { *dst = y as f32; }
+            } else {
+                let out = self.out;
+                for (dst, &y) in chunk.iter_mut().zip(b.iter()) { *dst = y as f32 * out; }
+            }
+        }
     }
 }
 
 impl AudioEffect for Eq {
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.update();
-        if !self.cuts_on && self.out == 1.0 && self.bands.iter().all(Option::is_none) { return; }
-        for (ch, x) in [left, right].into_iter().enumerate() {
-            for s in x.iter_mut() {
-                let mut y = self.cuts.run(ch, clean(*s) as f64);
-                for (b, st) in self.bands.iter().zip(self.state.iter_mut()) {
-                    if let Some(c) = b { y = st[ch].run(c, y); }
-                }
-                *s = y as f32 * self.out;
+        if !self.cuts_on && self.out == 1.0 && self.active_len == 0 { return; }
+        let n = left.len().min(right.len());
+        let is_mono = self.mono_synced
+            && left[..n].iter().zip(&right[..n]).all(|(a, b)| a.to_bits() == b.to_bits());
+        if is_mono {
+            self.process_channel(0, &mut left[..n]);
+            right[..n].copy_from_slice(&left[..n]);
+        } else {
+            if self.mono_synced {
+                self.cuts.sync_mono();
+                for st in &mut self.state { st[1] = st[0]; }
+                self.mono_synced = false;
             }
+            self.process_channel(0, &mut left[..n]);
+            self.process_channel(1, &mut right[..n]);
         }
         self.cuts.flush();
         for b in self.state.iter_mut().flatten() { b.flush(); }

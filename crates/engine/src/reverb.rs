@@ -114,7 +114,11 @@ struct Line {
     at: usize,
 }
 impl Line {
-    fn new(max: usize) -> Self { Self { buf: vec![0.0; max.max(1)].into_boxed_slice(), len: max.max(1), at: 0 } }
+    fn new(max: usize) -> Self { Self::with_len(max, max) }
+    fn with_len(max: usize, len: usize) -> Self {
+        let cap = max.max(1);
+        Self { buf: vec![0.0; cap].into_boxed_slice(), len: len.clamp(1, cap), at: 0 }
+    }
     fn set_len(&mut self, len: usize) {
         let len = len.clamp(1, self.buf.len());
         if len != self.len {
@@ -131,6 +135,48 @@ impl Line {
         self.buf[self.at] = undenormal(x);
         self.at += 1;
         if self.at == self.len { self.at = 0; }
+    }
+    /// Read `dst.len()` contiguous delay samples starting at `self.at` (requires `dst.len() <= self.len`).
+    #[inline]
+    fn read_chunk(&self, dst: &mut [f32]) {
+        let k = dst.len();
+        let first = k.min(self.len - self.at);
+        dst[..first].copy_from_slice(&self.buf[self.at..self.at + first]);
+        if first < k { dst[first..].copy_from_slice(&self.buf[..k - first]); }
+    }
+    /// Write `src.len()` undenormalized samples starting at `self.at` and advance `self.at`.
+    #[inline]
+    fn write_chunk(&mut self, src: &[f32]) {
+        let k = src.len();
+        let first = k.min(self.len - self.at);
+        for (dst, &x) in self.buf[self.at..self.at + first].iter_mut().zip(&src[..first]) { *dst = undenormal(x); }
+        if first < k {
+            for (dst, &x) in self.buf[..k - first].iter_mut().zip(&src[first..]) { *dst = undenormal(x); }
+        }
+        self.at += k;
+        if self.at >= self.len { self.at -= self.len; }
+    }
+    /// All-pass diffuser over a chunk of `<= self.len` samples without per-sample wrap checks.
+    #[inline]
+    fn diffuse_chunk(&mut self, buf: &mut [f32], c: f32) {
+        let k = buf.len();
+        let first = k.min(self.len - self.at);
+        for (slot, y) in self.buf[self.at..self.at + first].iter_mut().zip(&mut buf[..first]) {
+            let d = *slot;
+            let w = *y + c * d;
+            *slot = undenormal(w);
+            *y = d - c * w;
+        }
+        if first < k {
+            for (slot, y) in self.buf[..k - first].iter_mut().zip(&mut buf[first..]) {
+                let d = *slot;
+                let w = *y + c * d;
+                *slot = undenormal(w);
+                *y = d - c * w;
+            }
+        }
+        self.at += k;
+        if self.at >= self.len { self.at -= self.len; }
     }
 }
 
@@ -158,15 +204,19 @@ pub struct Reverb {
 
 impl Reverb {
     pub fn new(params: Arc<ParamBank>) -> Self {
-        let pre = || Line::new((MAX_PREDELAY_MS as f64 / 1000.0 * SR64).round() as usize);
+        let max_pre = (MAX_PREDELAY_MS as f64 / 1000.0 * SR64).round() as usize;
+        let init_pre = (params.get(p::PREDELAY) as f64 / 1000.0 * SR64).round() as usize;
+        let init_size = params.get(p::SIZE) as f64;
+        // Start lengths at their initial parameter values so `update()` doesn't zero ~476 KB twice.
+        let pre = || Line::with_len(max_pre, init_pre);
         let mut s = Self {
             params,
             last_gen: 0,
             cuts: Cuts::default(),
-            predelay: 0,
+            predelay: init_pre,
             pre: [pre(), pre()],
             diffusers: DIFFUSERS.map(|side| side.map(Line::new)),
-            lines: std::array::from_fn(|i| Line::new(line_len(MAX_SIZE_M as f64, i))),
+            lines: std::array::from_fn(|i| Line::with_len(line_len(MAX_SIZE_M as f64, i), line_len(init_size, i))),
             g: [0.0; LINES],
             b: [1.0; LINES],
             damp: [0.0; LINES],
@@ -231,40 +281,71 @@ fn hadamard(x: &mut [f32; LINES]) {
 
 impl AudioEffect for Reverb {
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        // Every diffuser (>= 173) and FDN line (>= 257) is longer than CHUNK, so a chunk has zero
+        // intra-chunk wrap overlap and runs over contiguous slices without per-sample bounds checks.
+        const CHUNK: usize = 128;
         self.update();
-        let dry = 1.0 - self.mix;
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let input = [clean(*l), clean(*r)];
-            let mut x = [0.0f32; 2];
+        let n = left.len().min(right.len());
+        let (dry, mix, own, other, input_g) = (1.0 - self.mix, self.mix, self.own, self.other, self.input);
+        let (g, b) = (self.g, self.b);
+        let mut damp = self.damp;
+        let mut cut_buf = [0.0f64; CHUNK];
+        let mut x_in = [[0.0f32; CHUNK]; 2];
+        let mut clean_in = [[0.0f32; CHUNK]; 2];
+        let mut d_lines = [[0.0f32; CHUNK]; LINES];
+        let mut w_lines = [[0.0f32; CHUNK]; LINES];
+
+        let mut off = 0;
+        while off < n {
+            let k = (n - off).min(CHUNK);
+            let (sl, sr) = (&mut left[off..off + k], &mut right[off..off + k]);
             for ch in 0..2 {
-                let mut y = self.cuts.run(ch, input[ch] as f64) as f32;
+                let src = if ch == 0 { &*sl } else { &*sr };
+                for i in 0..k {
+                    let c = clean(src[i]);
+                    clean_in[ch][i] = c;
+                    cut_buf[i] = c as f64;
+                }
+                self.cuts.run_slice(ch, &mut cut_buf[..k]);
+                let x = &mut x_in[ch][..k];
+                for i in 0..k { x[i] = cut_buf[i] as f32; }
                 if self.predelay > 0 {
-                    let d = self.pre[ch].read();
-                    self.pre[ch].write(y);
-                    y = d;
+                    let pre = &mut self.pre[ch];
+                    for y in x.iter_mut() {
+                        let d = pre.read();
+                        pre.write(*y);
+                        *y = d;
+                    }
                 }
                 for (line, c) in self.diffusers[ch].iter_mut().zip(DIFFUSION) {
-                    let d = line.read();
-                    let w = y + c * d;
-                    line.write(w);
-                    y = d - c * w;
+                    line.diffuse_chunk(x, c);
                 }
-                x[ch] = y * self.input;
+                for y in x.iter_mut() { *y *= input_g; }
             }
-            let mut out = [0.0f32; 2];
-            let mut s = [0.0f32; LINES];
-            for i in 0..LINES {
-                let d = self.lines[i].read();
-                out[0] += OUT[0][i] * d;
-                out[1] += OUT[1][i] * d;
-                self.damp[i] = undenormal(self.damp[i] + self.b[i] * (self.g[i] * d - self.damp[i]));
-                s[i] = self.damp[i];
+
+            for i in 0..LINES { self.lines[i].read_chunk(&mut d_lines[i][..k]); }
+            for t in 0..k {
+                let mut out0 = 0.0f32;
+                let mut out1 = 0.0f32;
+                let mut s = [0.0f32; LINES];
+                for i in 0..LINES {
+                    let d = d_lines[i][t];
+                    out0 += OUT[0][i] * d;
+                    out1 += OUT[1][i] * d;
+                    let v = undenormal(damp[i] + b[i] * (g[i] * d - damp[i]));
+                    damp[i] = v;
+                    s[i] = v;
+                }
+                hadamard(&mut s);
+                let (x0, x1) = (x_in[0][t], x_in[1][t]);
+                for i in 0..LINES { w_lines[i][t] = s[i] + IN[0][i] * x0 + IN[1][i] * x1; }
+                sl[t] = clean_in[0][t] * dry + (out0 * own + out1 * other) * mix;
+                sr[t] = clean_in[1][t] * dry + (out1 * own + out0 * other) * mix;
             }
-            hadamard(&mut s);
-            for i in 0..LINES { self.lines[i].write(s[i] + IN[0][i] * x[0] + IN[1][i] * x[1]); }
-            *l = input[0] * dry + (out[0] * self.own + out[1] * self.other) * self.mix;
-            *r = input[1] * dry + (out[1] * self.own + out[0] * self.other) * self.mix;
+            for i in 0..LINES { self.lines[i].write_chunk(&w_lines[i][..k]); }
+            off += k;
         }
+        self.damp = damp;
         self.cuts.flush();
     }
 }

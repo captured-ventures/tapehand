@@ -66,6 +66,9 @@ pub trait AudioEffect: Send {
     /// to a constant latency that holds for any split, and reports it from then on. Default:
     /// nothing to do (sample-based effects don't care how blocks are cut).
     fn set_variable_blocks(&mut self) {}
+    /// Populate any thread-local caches this effect needs on the processing thread before blocks
+    /// run, so steady-state `process` allocates nothing. Default: nothing to do.
+    fn warm_up(&self) {}
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -131,22 +131,39 @@ fn settle(db: f32) -> f32 { if db < 1.0e-6 { 0.0 } else { db } }
 impl AudioEffect for Compressor {
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.update();
+        let n = left.len().min(right.len());
         let dry = 1.0 - self.mix;
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            (*l, *r) = (clean(*l), clean(*r));
-            let level = if self.sc_on {
-                self.sc.run(0, *l as f64).abs().max(self.sc.run(1, *r as f64).abs()) as f32
-            } else {
-                l.abs().max(r.abs())
-            };
-            let want = if level > self.floor { self.curve(20.0 * level.log10()) } else { 0.0 };
-            self.held = settle(want.max(self.held + (want - self.held) * self.a_release));
-            self.gr = settle(self.gr + (self.held - self.gr) * self.a_attack);
-            let g = dry + self.mix * self.makeup * (-self.gr * DB_LN).exp();
-            *l *= g;
-            *r *= g;
+        let wet_makeup = self.mix * self.makeup;
+        let unity_g = dry + wet_makeup;
+        let (floor, a_rel, a_att) = (self.floor, self.a_release, self.a_attack);
+        let (mut held, mut gr) = (self.held, self.gr);
+        let all_clean = left[..n].iter().all(|&v| v.abs() <= crate::dsp::IN_CLAMP)
+            && right[..n].iter().all(|&v| v.abs() <= crate::dsp::IN_CLAMP);
+        if self.sc_on {
+            for (l, r) in left[..n].iter_mut().zip(right[..n].iter_mut()) {
+                if !all_clean { (*l, *r) = (clean(*l), clean(*r)); }
+                let level = self.sc.run_low(0, *l as f64).abs().max(self.sc.run_low(1, *r as f64).abs()) as f32;
+                let want = if level > floor { self.curve(20.0 * level.log10()) } else { 0.0 };
+                held = settle(want.max(held + (want - held) * a_rel));
+                gr = settle(gr + (held - gr) * a_att);
+                let g = if gr == 0.0 { unity_g } else { dry + wet_makeup * (-gr * DB_LN).exp() };
+                *l *= g;
+                *r *= g;
+            }
+            self.sc.flush();
+        } else {
+            for (l, r) in left[..n].iter_mut().zip(right[..n].iter_mut()) {
+                if !all_clean { (*l, *r) = (clean(*l), clean(*r)); }
+                let level = l.abs().max(r.abs());
+                let want = if level > floor { self.curve(20.0 * level.log10()) } else { 0.0 };
+                held = settle(want.max(held + (want - held) * a_rel));
+                gr = settle(gr + (held - gr) * a_att);
+                let g = if gr == 0.0 { unity_g } else { dry + wet_makeup * (-gr * DB_LN).exp() };
+                *l *= g;
+                *r *= g;
+            }
         }
-        self.sc.flush();
+        (self.held, self.gr) = (held, gr);
         self.meters.store(m::GR, self.gr);
     }
 }

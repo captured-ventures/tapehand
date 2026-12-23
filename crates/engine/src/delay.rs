@@ -68,8 +68,10 @@ pub struct Delay {
 impl Delay {
     pub fn new(params: Arc<ParamBank>) -> Self {
         let max = (MAX_TIME_MS as f64 / 1000.0 * SR64) as usize;
+        // Start `len` at the initial parameter value so `update()` doesn't zero the 1.5 MB lines twice.
+        let init_len = ((params.get(p::TIME) as f64 / 1000.0 * SR64).round() as usize).clamp(1, max);
         let line = || vec![0.0; max].into_boxed_slice();
-        let mut s = Self { params, last_gen: 0, cuts: Cuts::default(), lines: [line(), line()], len: max, at: 0, feedback: 0.0, ping_pong: false, mix: 0.0 };
+        let mut s = Self { params, last_gen: 0, cuts: Cuts::default(), lines: [line(), line()], len: init_len, at: 0, feedback: 0.0, ping_pong: false, mix: 0.0 };
         s.update();
         s
     }
@@ -95,17 +97,33 @@ impl Delay {
 impl AudioEffect for Delay {
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.update();
-        let (dry, fb) = (1.0 - self.mix, self.feedback);
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let (x, y) = (clean(*l), clean(*r));
-            let (a, b) = (self.lines[0][self.at], self.lines[1][self.at]);
-            let to = if self.ping_pong { [(x + y) * 0.5 + b * fb, a * fb] } else { [x + a * fb, y + b * fb] };
-            for ch in 0..2 { self.lines[ch][self.at] = undenormal(self.cuts.run(ch, to[ch] as f64) as f32); }
-            self.at += 1;
-            if self.at == self.len { self.at = 0; }
-            *l = x * dry + a * self.mix;
-            *r = y * dry + b * self.mix;
+        let n = left.len().min(right.len());
+        let (dry, mix, fb, len) = (1.0 - self.mix, self.mix, self.feedback, self.len);
+        let mut at = self.at;
+        if self.ping_pong {
+            for (l, r) in left[..n].iter_mut().zip(right[..n].iter_mut()) {
+                let (x, y) = (clean(*l), clean(*r));
+                let (a, b) = (self.lines[0][at], self.lines[1][at]);
+                self.lines[0][at] = undenormal(self.cuts.run(0, ((x + y) * 0.5 + b * fb) as f64) as f32);
+                self.lines[1][at] = undenormal(self.cuts.run(1, (a * fb) as f64) as f32);
+                at += 1;
+                if at == len { at = 0; }
+                *l = x * dry + a * mix;
+                *r = y * dry + b * mix;
+            }
+        } else {
+            for (l, r) in left[..n].iter_mut().zip(right[..n].iter_mut()) {
+                let (x, y) = (clean(*l), clean(*r));
+                let (a, b) = (self.lines[0][at], self.lines[1][at]);
+                self.lines[0][at] = undenormal(self.cuts.run(0, (x + a * fb) as f64) as f32);
+                self.lines[1][at] = undenormal(self.cuts.run(1, (y + b * fb) as f64) as f32);
+                at += 1;
+                if at == len { at = 0; }
+                *l = x * dry + a * mix;
+                *r = y * dry + b * mix;
+            }
         }
+        self.at = at;
         self.cuts.flush();
     }
 }

@@ -63,6 +63,26 @@ pub static TP_COEFFS: [[f32; TP_TAPS_PER_PHASE]; TP_PHASES] = [
 
 const N: usize = TP_TAPS_PER_PHASE;
 
+/// Strict upper bound on `max_k sum_j |TP_COEFFS[k][j]|` (~2.023), with margin for f32 rounding.
+/// Any block whose history + sample peak times this stays below a threshold cannot exceed it.
+pub const TP_MAX_GAIN: f32 = 2.03;
+
+/// Transposed [TP_COEFFS] as `[tap][phase]`, so all 4 phases accumulate in parallel (SIMD) while
+/// preserving the exact per-phase summation order `tap 0 -> 11`.
+const TP_COEFFS_T: [[f32; TP_PHASES]; N] = {
+    let mut t = [[0.0f32; TP_PHASES]; N];
+    let mut j = 0;
+    while j < N {
+        let mut k = 0;
+        while k < TP_PHASES {
+            t[j][k] = TP_COEFFS[k][j];
+            k += 1;
+        }
+        j += 1;
+    }
+    t
+};
+
 /// One channel of the 4x true-peak interpolator.
 #[derive(Clone)]
 pub struct TruePeakInterpolator {
@@ -97,12 +117,45 @@ impl TruePeakInterpolator {
         self.write(x);
         let w = &self.buf[self.pos..self.pos + N];
         let mut out = [0.0f32; TP_PHASES];
-        for (o, c) in out.iter_mut().zip(TP_COEFFS.iter()) {
-            let mut acc = 0.0f32;
-            for (a, b) in c.iter().zip(w) { acc += a * b; }
-            *o = acc;
+        for (c, &x) in TP_COEFFS_T.iter().zip(w) {
+            out[0] += c[0] * x;
+            out[1] += c[1] * x;
+            out[2] += c[2] * x;
+            out[3] += c[3] * x;
         }
         out
+    }
+
+    /// Peak |sample| among the 11 prior samples still in the FIR window for the next push.
+    #[inline]
+    pub(crate) fn hist_peak(&self) -> f32 {
+        let mut m = 0.0f32;
+        for &v in &self.buf[self.pos..self.pos + N - 1] { m = m.max(v.abs()); }
+        m
+    }
+
+    /// Advance the ring state across `x` without evaluating the FIR (leaves the exact same ring
+    /// contents as pushing every sample of `x`).
+    #[inline]
+    pub(crate) fn skip_slice(&mut self, x: &[f32]) {
+        let tail = if x.len() > N { &x[x.len() - N..] } else { x };
+        for &v in tail { self.write(v); }
+    }
+
+    /// Update `cur_max` across `x`, skipping the 4x FIR on blocks whose peak cannot exceed it.
+    pub fn block_max_above(&mut self, x: &[f32], mut cur_max: f32) -> f32 {
+        for chunk in x.chunks(480) {
+            let mut pk = self.hist_peak();
+            for &v in chunk {
+                if v.is_finite() { pk = pk.max(v.abs()); }
+            }
+            if pk == 0.0 || pk * TP_MAX_GAIN <= cur_max {
+                self.skip_slice(chunk);
+                continue;
+            }
+            for &v in chunk { cur_max = cur_max.max(self.push(v)); }
+        }
+        cur_max
     }
 
     /// Push one input sample; returns the true-peak estimate (linear, >= 0) for the interval
@@ -135,9 +188,13 @@ impl StereoTruePeak {
     pub fn push(&mut self, l: f32, r: f32) -> f32 { self.l.push(l).max(self.r.push(r)) }
     /// Max linked estimate over a block (slices of unequal length use the shorter one).
     pub fn block_max(&mut self, l: &[f32], r: &[f32]) -> f32 {
-        let mut m = 0.0f32;
-        for (a, b) in l.iter().zip(r) { m = m.max(self.push(*a, *b)); }
-        m
+        self.block_max_above(l, r, 0.0)
+    }
+    /// Update `cur_max` across `(l, r)`, skipping the 4x FIR on blocks whose peak cannot exceed it.
+    pub fn block_max_above(&mut self, l: &[f32], r: &[f32], mut cur_max: f32) -> f32 {
+        let n = l.len().min(r.len());
+        cur_max = self.l.block_max_above(&l[..n], cur_max);
+        self.r.block_max_above(&r[..n], cur_max)
     }
 }
 
@@ -174,6 +231,10 @@ mod tests {
         let dc: Vec<f64> = TP_COEFFS.iter().map(|p| p.iter().map(|&c| c as f64).sum()).collect();
         assert!((dc[0] - 1.0015869140625).abs() < 1e-12 && dc[0] == dc[3]);
         assert!((dc[1] - 0.9730224609375).abs() < 1e-12 && dc[1] == dc[2]);
+        for p in &TP_COEFFS {
+            let l1: f64 = p.iter().map(|&c| (c as f64).abs()).sum();
+            assert!(l1 < TP_MAX_GAIN as f64 - 0.005, "phase L1 norm {l1} must stay below TP_MAX_GAIN");
+        }
         let mut f = 0.0;
         while f <= 20_000.0 { let d = mag_db(&h, f); assert!(d.abs() < 0.12, "ripple {d} at {f}"); f += 50.0; }
         let mut f = 28_000.0;
@@ -210,5 +271,26 @@ mod tests {
         }
         let db = to_dbtp(m) - to_dbtp(a);
         assert!(db > -0.4 && db < 0.2, "{db}");
+    }
+
+    #[test]
+    fn tp_block_max_above_matches_sample_by_sample() {
+        // Mix of silence, quiet stretches, a loud burst, and a peak sitting on a 480-sample boundary.
+        let mut x = vec![0.0f32; 480 * 12];
+        for i in 480..960 { x[i] = 0.05 * ((i as f32) * 0.2).sin(); }
+        for i in 480 * 3 - 5..480 * 3 + 20 { x[i] = 0.8 * ((i as f32) * 1.1).sin(); }
+        for i in 480 * 5..480 * 8 { x[i] = 0.1 * ((i as f32) * 0.3).cos(); }
+        x[480 * 9 + 1] = f32::NAN;
+        for i in 480 * 10 - 3..480 * 10 + 10 { x[i] = 0.92 * ((i as f32) * 1.57).sin(); }
+
+        let mut naive = TruePeakInterpolator::new();
+        let mut want = 0.0f32;
+        for &v in &x { want = want.max(naive.push(v)); }
+        for _ in 0..TP_TAPS_PER_PHASE { want = want.max(naive.push(0.0)); }
+
+        let mut fast = TruePeakInterpolator::new();
+        let got = fast.block_max_above(&x, 0.0);
+        let got = fast.block_max_above(&[0.0; TP_TAPS_PER_PHASE], got);
+        assert_eq!(got.to_bits(), want.to_bits());
     }
 }
