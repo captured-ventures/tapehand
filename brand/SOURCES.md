@@ -30,6 +30,7 @@ Neither font file is in the repository. Names of plugins, of Claude Code and of 
 - The part that repeats on Listen, 6.0–9.0 s. All health checks on Setup and what to do about each.
 - The 256-colour values on a light background are close to each other for someone who can't see red or green (fine and close, passed and
   warning, voice and effects), and voice and warning share one. The signs tell them apart.
+- The number 4 of the request: it follows the agent's three steps. tapehand itself calls it `p1` (`tapeh requests`).
 - All keys. `x` stops the agent, `v` looks for an update, `s` switches to ASCII, and the two reels `(/)────(\)` turn while it works.
 
 ## What the drawn app needs that tapehand doesn't have
@@ -37,7 +38,6 @@ Neither font file is in the repository. Names of plugins, of Claude Code and of 
 - Except for cuts, the history doesn't say who made a change or why, and undoing one deletes it. The columns "who" and "undone" need both.
 - The five checks outside `tapeh auto`, seeing whether an agent is working, and stopping it.
 - The checks on Setup, looking for an update, and a switch to ASCII.
-- An answer to what waits: `tapeh auto` asks, but with `tapeh mcp --auto-mode` nothing does, and the call stays in `.tapeh/pending.json`.
 
 ## Looked at, to stay clear of
 - **TapeHead**, an effect plugin by Massey (masseyplugins.com): a gold panel with a dark badge and a red dot.
