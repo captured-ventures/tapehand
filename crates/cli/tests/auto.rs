@@ -221,18 +221,46 @@ fn approvals_from_answers_run_through_the_ops_and_verify_again() {
     assert!(stderr.contains("verifying again"), "{stderr}");
 }
 
-/// Nobody was there to ask: the user answers later, and the next run has nothing old to list.
+/// Run a line in the shells there are here, the way a pasted one arrives: on the shell's stdin.
+/// Each must do what `done` checks, on a project made by `fresh`.
+fn paste(line: &str, dir: &Path, fresh: impl Fn(), done: impl Fn() -> bool) {
+    use std::io::Write;
+    use std::process::Stdio;
+    let shells: &[(&str, &[&str])] = if cfg!(windows) { &[("powershell", &["-NoProfile", "-Command", "-"]), ("cmd", &["/Q", "/K"])] } else { &[("bash", &["--norc"]), ("sh", &[])] };
+    let bin = Path::new(TAPEH).parent().unwrap();
+    let path = std::env::join_paths(std::iter::once(bin.to_path_buf()).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap()))).unwrap();
+    for (shell, args) in shells {
+        fresh();
+        let mut c = Command::new(shell).args(*args).env("PATH", &path).current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        c.stdin.take().unwrap().write_all(format!("{line}\r\n").replace("\r\n", if cfg!(windows) { "\r\n" } else { "\n" }).as_bytes()).unwrap();
+        let o = c.wait_with_output().unwrap();
+        assert!(done(), "{shell}: {line}\n{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    }
+}
+
+/// Nobody was there to ask: the user answers later with the command they were shown, and the next
+/// run has nothing old to list. The project's folder has a space in its name.
 #[test]
 fn a_request_auto_left_is_answered_later() {
-    let s = Scratch::new("later");
+    let s = Scratch::new("bob's show");
     let project = podcast(&s);
     let p = project.to_string_lossy().into_owned();
-    let (_, r, _) = auto(&project, "podcast", &[]);
+    let (_, r, stderr) = auto(&project, "podcast", &[]);
     assert_eq!(r["approvals"][0]["decision"], "left_pending", "{r}");
     let waiting = requests(&project);
     assert_eq!(waiting, r["pending"].as_array().unwrap().clone());
-    let o = tapeh(&["approve", &p, waiting[0]["id"].as_str().unwrap(), "--json"], "");
-    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    let line = format!("tapeh approve \"{p}\" {}", waiting[0]["id"].as_str().unwrap());
+    assert!(stderr.contains(&format!("left pending (run it with: {line})")), "{stderr}");
+    // the report for people says it too
+    let o = tapeh(&["auto", &p, "--goal", "x"], "lazy");
+    let out = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(out.lines().any(|l| l.trim() == line), "{line}: {out}");
+
+    let list = project.parent().unwrap().join(".tapeh/pending.json");
+    let held = std::fs::read(&list).unwrap();
+    let render = project.parent().unwrap().join("renders/final.wav");
+    let fresh = || { std::fs::write(&list, &held).unwrap(); let _ = std::fs::remove_file(&render); };
+    paste(&line, &std::env::temp_dir(), fresh, || render.exists() && requests(&project).is_empty());
     assert!(project.parent().unwrap().join("renders/final.wav").exists());
     assert!(requests(&project).is_empty());
     let (_, r, _) = auto(&project, "lazy", &[]);

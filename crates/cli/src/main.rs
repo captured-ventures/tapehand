@@ -2,7 +2,7 @@
 //!
 //! Every subcommand is an op from `tapehand-ops` (spec §6.4): the flags are turned into the op's
 //! JSON arguments and dispatched by name through the op registry, the same path `plan` and the
-//! MCP server use. `tapeh op <name> <project> --args '<json>'` runs any op with raw JSON
+//! MCP server use. `tapeh op <name> <project> --args <json|file|->` runs any op with raw JSON
 //! arguments; `tapeh schema [op]` prints the argument and report JSON Schemas.
 //!
 //! Exit codes (spec §6.4): 0 ok; 2 invalid arguments (clap's usage errors, and op arguments that
@@ -25,7 +25,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -495,7 +495,8 @@ enum Cmd {
         name: String,
         /// The project file (not for schema).
         project: Option<PathBuf>,
-        /// The op's arguments as a JSON object.
+        /// The op's arguments as a JSON object: inline, a file path (relative to the project's
+        /// directory), or - for stdin.
         #[arg(long, default_value = "{}")]
         args: String,
     },
@@ -826,21 +827,9 @@ fn job(cmd: Cmd) -> Result<Job, OpError> {
         Cmd::History { project, last } => P(project, "history", obj(vec![("last", last.map(|n| Value::from(n as u64)))])),
         Cmd::Info { project, no_files } => P(project, "info", json!({ "files": !no_files })),
         Cmd::Plan { project, ops, include_project } => {
-            let text = if ops.trim_start().starts_with(['[', '{']) {
-                ops
-            } else if ops == "-" {
-                let mut s = String::new();
-                std::io::stdin().read_to_string(&mut s).map_err(|e| OpError::Io(format!("cannot read stdin: {e}")))?;
-                s
-            } else {
-                // like every path in a project: relative to the project file's directory
-                let path = tapehand_project::project_dir(&project).join(&ops);
-                std::fs::read_to_string(&path).map_err(|e| OpError::Io(format!("cannot read {}: {e}", path.display())))?
-            };
-            let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| OpError::Usage(format!("plan: the ops are not JSON: {e}")))?;
-            let mut args = match v {
-                Value::Array(_) => json!({ "ops": v }),
-                Value::Object(_) => v,
+            let mut args = match json_arg(ops, Some(&project), "plan: the ops are")? {
+                v @ Value::Array(_) => json!({ "ops": v }),
+                v @ Value::Object(_) => v,
                 _ => return Err(OpError::Usage("plan: expected [{\"op\": .., \"args\": {..}}, ..]".into())),
             };
             if include_project { args["include_project"] = Value::Bool(true); }
@@ -867,13 +856,44 @@ fn job(cmd: Cmd) -> Result<Job, OpError> {
         ])),
         Cmd::Mcp { .. } | Cmd::Requests { .. } | Cmd::Approve { .. } | Cmd::Reject { .. } | Cmd::Auto { .. } | Cmd::Eval { .. } => unreachable!("they run from main"),
         Cmd::Op { name, project, args } => {
-            let v: Value = serde_json::from_str(&args).map_err(|e| OpError::Usage(format!("--args is not JSON: {e}")))?;
+            let v = json_arg(args, project.as_deref(), "--args is")?;
             match project {
                 Some(p) => Job::Named(p, name, v),
                 None => Job::Detached(name, v),
             }
         }
     })
+}
+
+/// JSON given in the argument itself, as the name of a file, or on stdin (`-`). `what` starts the
+/// error: "--args is".
+fn json_arg(arg: String, project: Option<&Path>, what: &str) -> Result<Value, OpError> {
+    // cmd hands over single quotes as they are; that is still meant as JSON, not as a file's name
+    let inline = arg.trim_start().starts_with(['[', '{', '\'']);
+    let bytes = if inline {
+        arg.into_bytes()
+    } else if arg == "-" {
+        let mut b = Vec::new();
+        std::io::stdin().read_to_end(&mut b).map_err(|e| OpError::Io(format!("cannot read stdin: {e}")))?;
+        b
+    } else {
+        // like every path in a project: relative to the project file's directory
+        let path = project.map(tapehand_project::project_dir).unwrap_or_default().join(&arg);
+        std::fs::read(&path).map_err(|e| OpError::Io(format!("cannot read {}: {e}", path.display())))?
+    };
+    let text = text(bytes).ok_or_else(|| OpError::Usage(format!("{what} not UTF-8 text")))?;
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| {
+        let hint = if inline { " (PowerShell and cmd change the quotes: put the JSON in a file and give its name, or - to read it from stdin)" } else { "" };
+        OpError::Usage(format!("{what} not JSON: {e}{hint}"))
+    })
+}
+
+/// UTF-8, or the UTF-16 that `>` writes in Windows PowerShell.
+fn text(bytes: Vec<u8>) -> Option<String> {
+    match &bytes[..] {
+        [0xff, 0xfe, rest @ ..] => String::from_utf16(&rest.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>()).ok(),
+        _ => String::from_utf8(bytes).ok(),
+    }
 }
 
 /// Comma-separated ids, blanks dropped.
