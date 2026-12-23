@@ -4,19 +4,30 @@ set -eu
 cd "$(dirname "$0")/public"
 got=$(mktemp)
 trap 'rm -f "$got"' EXIT
-# It waits up to two minutes, because a server that was just started, or a domain that was just added, takes a while.
 check() { # SERVER PATH FILE TYPE
-  type=$(curl -fsS --retry 60 --retry-all-errors --retry-delay 2 -o "$got" -w '%{content_type}' "$1$2") || exit 1
-  cmp "$got" "$3" || exit 1
-  [ "$type" = "$4" ] || { echo "$2 is sent as $type, not as $4" && exit 1; }
+  type=$(curl -fsS --max-time 20 -o "$got" -w '%{content_type}' "$1$2") || return 1
+  cmp "$got" "$3" || return 1
+  [ "$type" = "$4" ] || { echo "$2 is sent as $type, not as $4" && return 1; }
   echo "$2 is right"
 }
 # Over http, somebody on the way could change a script. A server on this machine has no https.
-case $1 in https://*)
-  to=$(curl -fsS -o "$got" -w '%{redirect_url}' "http${1#https}/install.sh")
-  [ "$to" = "$1/install.sh" ] || { echo "http${1#https} doesn't send visitors on to https" && exit 1; }
-  echo "http is sent on to https" ;;
-esac
-check "$1" / index.html "text/html; charset=utf-8"
-check "$1" /install.sh install.sh "text/plain; charset=utf-8"
-check "$1" /install.ps1 install.ps1 "text/plain; charset=utf-8"
+https_only() {
+  to=$(curl -fsS --max-time 20 -o "$got" -w '%{redirect_url}' "http${1#https}/install.sh") || return 1
+  [ "$to" = "$1/install.sh" ] || { echo "http${1#https} doesn't send visitors on to https" && return 1; }
+  echo "http is sent on to https"
+}
+all() {
+  case $1 in https://*) https_only "$1" || return 1 ;; esac
+  check "$1" / index.html "text/html; charset=utf-8" || return 1
+  check "$1" /install.sh install.sh "text/plain; charset=utf-8" || return 1
+  check "$1" /install.ps1 install.ps1 "text/plain; charset=utf-8" || return 1
+}
+# It tries for two minutes: a server that was just started or a domain that was just added takes a while, and for some seconds after
+# publishing, Cloudflare still sends what was there before.
+tries=1
+until said=$(all "$1" 2>&1); do
+  [ "$tries" -lt "${TRIES:-40}" ] || { echo "$said" && exit 1; }
+  tries=$((tries + 1))
+  sleep 3
+done
+echo "$said"
