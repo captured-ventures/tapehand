@@ -4,8 +4,9 @@ set -eu
 cd "$(dirname "$0")/public"
 got=$(mktemp)
 trap 'rm -f "$got"' EXIT
+# It asks as a browser does: Cloudflare can add things to a page that it leaves out for others.
 check() { # SERVER PATH FILE TYPE
-  type=$(curl -fsS --max-time 20 -o "$got" -w '%{content_type}' "$1$2") || return 1
+  type=$(curl -fsS --max-time 20 -H 'Accept: text/html' -o "$got" -w '%{content_type}' "$1$2") || return 1
   cmp "$got" "$3" || return 1
   [ "$type" = "$4" ] || { echo "$2 is sent as $type, not as $4" && return 1; }
   echo "$2 is right"
