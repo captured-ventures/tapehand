@@ -51,8 +51,9 @@ Every command is an operation from `crates/ops` (spec §6.4). `--json` prints a 
 `tapeh undo` can revert it. Paths inside a project are relative to the project file's directory.
 
 A render replaces the output file if it exists, but never a file the project needs: the project file, audio its tracks and
-clips play, a plugin's preset, or anything in `.tapeh/`, where tapehand keeps its own files. Undo couldn't bring those back, so
-such an output is refused (exit 2) before anything is mixed, on a dry run too.
+clips play, a plugin's preset, or anything in `.tapeh/`, where tapehand keeps its own files. Nor does it replace another project
+(`*.tapeh.json`). Undo couldn't bring those back, so such an output is refused (exit 2) before anything is mixed, on a dry run
+too. Audio that only another project plays can be replaced: it may be a render of this one.
 
 ```sh
 tapeh init show.tapeh.json
@@ -406,7 +407,7 @@ An approved request goes through the same checks as a call from the agent: it ca
 edited. Otherwise it runs like a command of yours, so with the project's plugins. If it fails, it stays on the list. A held
 `undo` is dropped, not run: it would undo a different change by now. Ids are not used twice.
 
-`--yes` approves everything up front and turns the gate off. In any mode, a render may not overwrite a file the project needs (the same
+`--yes` approves everything up front and turns the gate off. In any mode, a render may not overwrite a file the project needs or another project (the same
 check as on the command line, see [Usage](#usage)); a render creates missing folders for an output inside the project directory.
 
 **Plugins.** Without `--plugins` the server runs none: there is no `plugins` tool, `insert` refuses kinds

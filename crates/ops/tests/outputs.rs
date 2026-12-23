@@ -99,6 +99,30 @@ fn an_output_is_never_a_file_the_project_needs() {
     assert_eq!(contents(&s.proj()), before);
 }
 
+/// A folder can hold several projects.
+#[test]
+fn an_output_is_never_another_project() {
+    let s = Scratch::new("outputs-other");
+    let p = one_track(&s);
+    std::fs::create_dir_all(s.proj().join("ads")).unwrap();
+    link_folder(&s.proj().join("ads"), &s.proj().join("more"));
+    s.wav("theirs.wav", 1, &sine(330.0, -12.0, 4800));
+    let theirs = step(&s.ctx(), &Project::new(), "add-track", json!({ "file": "audio/theirs.wav" }));
+    std::fs::write(s.proj().join("other.tapeh.json"), theirs.to_pretty_json()).unwrap();
+    std::fs::write(s.proj().join("ads/spot.tapeh.json"), "{ half repaired").unwrap();
+    let before = contents(&s.proj());
+    for ctx in [s.ctx(), Ctx { dry_run: true, ..s.ctx() }] {
+        for output in ["other.tapeh.json", "./ads/../other.tapeh.json", "ads/spot.tapeh.json", "more/spot.tapeh.json"] { refused(&ctx, &p, output, "is another project"); }
+        if s.proj().join("OTHER.TAPEH.JSON").exists() { refused(&ctx, &p, "OTHER.TAPEH.JSON", "is another project"); }
+    }
+    assert_eq!(contents(&s.proj()), before);
+    // What the other one plays may be a render of this one, to be made again.
+    try_render(&s.ctx(), &p, "audio/theirs.wav").unwrap();
+    // The end of the name decides, not a part of it.
+    std::fs::write(s.proj().join("other.tapeh.json.wav"), "an earlier render").unwrap();
+    try_render(&s.ctx(), &p, "other.tapeh.json.wav").unwrap();
+}
+
 #[test]
 fn any_other_file_may_be_replaced() {
     let s = Scratch::new("outputs-ok");

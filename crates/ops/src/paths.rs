@@ -1,8 +1,10 @@
 //! What a path names, and the files an output may not replace.
 //!
 //! An op that writes a file replaces what is there, and `undo` can't bring that back. So an output
-//! may not be the project file, a file the project plays, a plugin preset or anything in `.tapeh/`
-//! ([check_output]). Every other file may be replaced: rendering twice to the same name is normal.
+//! may not be the project file, a file the project plays, a plugin preset, anything in `.tapeh/` or
+//! another project ([check_output]). Every other file may be replaced: rendering twice to the same
+//! name is normal. That includes audio only another project plays, because it can be a render of
+//! this one that has to be made again.
 
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
@@ -82,9 +84,16 @@ pub fn is_file(p: &Path, file: &Path) -> bool {
 /// Is `p` this folder, or in it?
 fn is_in(p: &Path, folder: &Path) -> bool { within(&absolute(p), &absolute(folder)) || real(p).ancestors().any(|a| same_on_disk(a, folder)) }
 
+/// Is there a project file here? By the name it has on disk, which can differ from the one in `p`
+/// (upper and lower case, a link, a short name on Windows). Not by reading it: a project somebody
+/// is repairing by hand is one too.
+fn is_project(p: &Path) -> bool {
+    p.is_file() && real(p).file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().ends_with(".tapeh.json"))
+}
+
 /// Refuse to write to `output` (relative to the project folder `dir`, or absolute) when it is a file
-/// the project needs. `arg` is the argument's name, for the message. Without `project` (it can't be
-/// read) only the project file and `.tapeh/` are known.
+/// the project needs, or another project. `arg` is the argument's name, for the message. Without `project` (it can't be
+/// read) its audio and presets aren't known.
 pub fn check_output(dir: &Path, project_file: Option<&Path>, project: Option<&Project>, arg: &str, output: &str) -> Result<(), OpError> {
     // `dir` may be relative: `tapeh render show.tapeh.json` gives "."
     let dir = full(dir);
@@ -94,6 +103,8 @@ pub fn check_output(dir: &Path, project_file: Option<&Path>, project: Option<&Pr
         Some("the project file".to_string())
     } else if is_in(&out, &dir.join(STATE_DIR)) {
         Some(format!("in {STATE_DIR}, where tapehand keeps its own files"))
+    } else if is_project(&out) {
+        Some("another project".to_string())
     } else {
         project.and_then(|p| {
             let plays = |t: &&Track| names(&t.file) || t.clips.iter().filter_map(|c| c.file.as_deref()).any(names);
