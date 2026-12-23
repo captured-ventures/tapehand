@@ -1,0 +1,24 @@
+ tapehand   interview.tapeh.json   14.0 s           Claude Code connected, idle 
+ [1 Session]  2 Listen  3 Agent  4 Plugins  5 Setup     1 waiting for approval  
+ ┃ done by the agent                                                No problems 
+ Side A 16.0 s ▄▄█▇█▇▅▇▄▆▇▆▃▄▄▅▄▇▇▆▆▆▆▇▄▄╱╱╱╱╱╱╱╱▄▆▅▆▆▄▄▅▅▅▅▆▅▄▄▄▅▅▅▆▆▄▃▄▄▆▇▆▄▃ 
+ as recorded                             ┃1 cut 6.55–8.55 s: 2.0 s out          
+ Side B 14.0 s ▼0 s    2       4       6 ┃     8       10      12     14        
+ the mix       ┬───┬───┬───┬───┬───┬───┬─╂─┬───┬───┬───┬───┬───┬───┬───         
+►host            ▆▆▆▅▁▆ ▃▄▃              ┃▃▁▃▄  ▁  ▁▃▁                          
+               ▁▇██████▇███▅▃▁▁▁▁▁▁▁▁▁▁▁▁┃████▅▇██████▇▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁         
+ guest                        ▁ ▅▅▄▄▃▄▄  ┃                 ▂▂▂    ▃▅▃           
+               ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃█████████▇▁┃▁▁▁▁▁▁▁▁▁▁▁▁▁▃██████▆▆▅▇███▆▁         
+ music         ▇▃▃▃▃▃▃▃▃▃▃▃▃▃▆▂▃▃▃▃▃▃▃▃▂▆┃▃▃▃▃▃▃▃▃▃▃▃▃▃▇▃▃▃▃▃▃▃▃▃▃▃▃▃▆▅         
+ ┃2 6.3 dB down └───ducked──┘ └─ducked─┘  └───ducked──┘ └───ducked──┘           
+                                                                                
+ ┌─ ▙▟ 4 waits for you ───────────────────────────────────────────────────────┐ 
+ │  Render the whole mix to renders/final.wav.                                │ 
+ │  Held because it is a full render. Nothing is written until you approve.   │ 
+ │                                                                            │ 
+ │  loudness   −16.0 LUFS  target −16 ±0.5  fine                              │ 
+ │  true peak   −7.9 dBTP  limit −1 dBTP    fine                              │ 
+ │                                                                            │ 
+ │  y approve   n reject   l listen first   esc decide later                  │ 
+ └────────────────────────────────────────────────────────────────────────────┘ 
+ ←→ move  ↑↓ track  enter details  a approvals  u undo 3  ? keys  q quit        

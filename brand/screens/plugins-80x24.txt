@@ -1,0 +1,24 @@
+ tapehand   interview.tapeh.json   14.0 s           Claude Code connected, idle 
+ 1 Session  2 Listen  3 Agent  [4 Plugins]  5 Setup     1 waiting for approval  
+ 205 plugins installed, 1 couldn't be loaded             this project uses none 
+                                                                                
+ CHOWTapeModel              1  ┌─ Dragonfly Hall Reverb ─────────────── VST3 ─┐ 
+ Dragonfly                  4  │  used on    no track                         │ 
+  ►Hall Reverb                 │  trying on  host, added to its own sound     │ 
+   Room                        │                                              │ 
+   Plate                       │ ►Decay      ← 2.5 s  →  how long it rings    │ 
+   Early Reflections           │  Low Cut      120 Hz    nothing lower rings  │ 
+ LSP                      199  │  Dry Level    0 %       only the reverb      │ 
+   Compressor Stereo           │                                              │ 
+   and 198 more                │  space      hear 6.0–9.0 s with it           │ 
+ Surge XT                   1  │  b          hear the same without it         │ 
+   Surge XT Effects            │  enter      keep it, on a return for host    │ 
+                               │  esc        back to the list                 │ 
+ Couldn't be loaded         1  │  Nothing is changed until you keep it.       │ 
+   OldReverb.vst3              └──────────────────────────────────────────────┘ 
+                                                                                
+ warning  OldReverb.vst3 is for another kind of processor: it is 32-bit (x86),  
+          tapehand is 64-bit (x86_64). Look for a 64-bit version of it.         
+                                                                                
+ agents   can't run plugins, other people's code. 5 Setup says how to allow it  
+ ↑↓ setting  ←→ change  space hear  enter keep  a approvals  ? keys  q quit     

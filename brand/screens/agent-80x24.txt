@@ -1,0 +1,24 @@
+ tapehand   interview.tapeh.json   14.0 s           Claude Code connected, idle 
+ 1 Session  2 Listen  [3 Agent]  4 Plugins  5 Setup     1 waiting for approval  
+ ┃ done by the agent, with the same number as on Session   5 of 5 checks passed 
+                                                                                
+     who    what changed                before                now               
+►┃1  agent  Cut 6.55–8.55 s:            pause 2.5 s         → pause 0.5 s       
+            2.0 s of a long pause.      mix 16.0 s            mix 14.0 s        
+ ┃2  agent  Music now ducks under       always at its level → 6.3 dB down while 
+            host and guest.                                   someone speaks    
+ ┃3  agent  Set the loudness target     no loudness target  → −16 LUFS          
+            and a limit for peaks.                            peaks ≤ −1 dBTP   
+                                                                                
+ Checked by tapehand itself.  It never reads what the agent claims.             
+ ┌ check ────────────── measured ────── must be ───────────────── result ─────┐ 
+ │ loudness             −16.00 LUFS     −16 LUFS ±0.5             passed      │ 
+ │ true peak             −7.91 dBTP     −1 dBTP or lower          passed      │ 
+ │ long silences        none            none of 1.5 s or more     passed      │ 
+ │ host and guest       1.0 LU apart    3 LU apart or less        passed      │ 
+ │ music under voices   6.3 dB down     4 dB down or more         passed      │ 
+ └────────────────────────────────────────────────────────────────────────────┘ 
+                                                                                
+                                                                                
+ ▙▟ 4 waits for you  Render the whole mix to renders/final.wav.  a to decide    
+ ↑↓ change  enter details  a approvals  u undo 3  ? keys  q quit                

@@ -1,16 +1,21 @@
-"""Checks and draws tapehand's brand files. Needs Python 3.11+, fontTools and Chrome or Edge.
+"""Checks and draws tapehand's brand files. Needs Python 3.11+, fontTools, Pillow and Chrome or Edge.
 
-    python brand/tools/draw.py brand/directions/spike
+    python brand/tools/draw.py                         check everything, then draw everything
+    python brand/tools/draw.py --check                 only check, in about a second
+    python brand/tools/draw.py session-80x24 palette   only these: names of screens, "palette" or "mark"
+    python brand/tools/draw.py --nocolor ...           also draw the screens without colour, into the scratch folder
+    python brand/tools/draw.py --256 ...               also draw them in 256 colours, into the scratch folder
 
-A folder holds:
-    palette.json      every job's colour on dark and on light, its sign without colour, and the ink letters
-    session.txt       the exact characters of a screen: 24 lines of 80 cells
-    session.ink       the same grid, one letter per cell, saying which colour the cell has
-    mark.svg          the mark in one colour; mark-16.svg the same on a grid of 16 x 16; lockup.svg mark and name
-    mark.txt          the mark in a terminal, Unicode; mark-ascii.txt the same in ASCII
+It reads
+    brand/tokens.json                  every job's colour: true colour and 256 colours, on dark and on light, and its sign
+    brand/screens/ink.json             one letter for each job, and for bold and reversed text
+    brand/screens/NAME-80x24.txt       the exact characters of a screen; the size is in the name, and "ascii" if it is ASCII only
+    brand/screens/NAME-80x24.ink       the same grid, one letter per cell, saying which colour the cell has
+    brand/mark/                        the mark; see marks.py
 
-It writes drawing-session-dark.png, -light.png and -nocolor.png, palette.png and mark.png next to them, and stops
-with a message if a screen has the wrong size, a character that terminal fonts lack, or a colour with too little contrast.
+and writes drawing-NAME-80x24-dark.png and -light.png next to the screens, brand/palette.png and brand/mark/sheet.png. It
+stops with a message if a colour has too little contrast, or if a screen has the wrong size, a character that terminal fonts
+lack, or no project, agent, approvals or keys on it.
 
 Text is drawn as outlines of Cascadia Mono (SIL Open Font License 1.1), which isn't in the repository. Set
 TAPEHAND_FONTS to a folder with CascadiaMono.ttf (github.com/google/fonts, ofl/cascadiamono) and TAPEHAND_SCRATCH to one
@@ -30,7 +35,9 @@ from functools import lru_cache
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
+from PIL import Image
 
+BRAND = pathlib.Path(__file__).resolve().parents[1]
 FONTS = pathlib.Path(os.environ.get("TAPEHAND_FONTS", "D:/scratch/tapehand-design/fonts"))
 SCRATCH = pathlib.Path(os.environ.get("TAPEHAND_SCRATCH", "D:/scratch/tapehand-design"))
 BROWSERS = ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
@@ -78,9 +85,16 @@ def lab(hex_, blind=None):
     return 116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])
 
 
-def closest(p, jobs):
+def ansi(n):
+    """The colour of an index from 16 to 255, the same in every terminal."""
+    if n >= 232:
+        return "#" + f"{8 + 10 * (n - 232):02x}" * 3
+    return "#" + "".join(f"{(0, 95, 135, 175, 215, 255)[(n - 16) // k % 6]:02x}" for k in (36, 6, 1))
+
+
+def closest(p, jobs, colour=lambda v: v["hex"]):
     """The two most alike of these jobs to a person who can't see red or green: (CIE Lab distance, pair, background)."""
-    return min((sum((a - b) ** 2 for a, b in zip(lab(p["jobs"][x][m], k), lab(p["jobs"][y][m], k))) ** .5, f"{x.split('.')[1]} and {y.split('.')[1]}", m)
+    return min((sum((a - b) ** 2 for a, b in zip(lab(colour(p["jobs"][x][m]), k), lab(colour(p["jobs"][y][m]), k))) ** .5, f"{x.split('.')[1]} and {y.split('.')[1]}", m)
                for i, x in enumerate(jobs) for y in jobs[i + 1:] for m in GROUNDS for k in BLIND)
 
 
@@ -201,45 +215,99 @@ def check_chars(path, lines, ascii_only=False):
     return used
 
 
-def load_palette(d):
-    p = json.loads((d / "palette.json").read_text(encoding="utf-8"))
+JOBS = """track.voice track.music track.effects track.other
+    timeline.playhead timeline.selection timeline.cut timeline.fade timeline.ducked
+    meter.fine meter.close meter.over meter.target change.agent change.you change.waiting change.undone
+    result.passed result.warning result.failed ui.quiet ui.border ui.focus ui.accent""".split()
+NAMES = ["default"] + [b + n for b in ("", "bright ") for n in ("red", "green", "yellow", "blue", "magenta", "cyan")]    # no black, white or grey: a theme may give its background the same colour
+
+
+def load_tokens():
+    p = json.loads((BRAND / "tokens.json").read_text(encoding="utf-8"))
+    if list(p["jobs"]) != JOBS:
+        raise Bad(f"tokens.json: the jobs aren't the 24 of the brief: {set(p['jobs']) ^ set(JOBS) or 'another order'}")
     for job, v in p["jobs"].items():
         for mode in GROUNDS:
-            if (c := worst(v[mode], mode)) < MIN:
-                raise Bad(f"{d.name} palette: {job} {v[mode]} on {mode} has a contrast of {c:.2f}, less than {MIN}")
-        if not v.get("sign"):
-            raise Bad(f"{d.name} palette: {job} has no sign, so it says nothing without colour")
+            t = v[mode]
+            if not 16 <= t["ansi256"] <= 255:
+                raise Bad(f"tokens.json: {job} {mode}: index {t['ansi256']} isn't from 16 to 255")
+            if t["ansi16"] not in NAMES:
+                raise Bad(f"tokens.json: {job} {mode}: {t['ansi16']!r} isn't one of {', '.join(NAMES)}")
+            for what, c in (("hex", t["hex"]), ("ansi256", ansi(t["ansi256"]))):
+                if (k := worst(c, mode)) < MIN:
+                    raise Bad(f"tokens.json: {job} {what} {c} on {mode} has a contrast of {k:.2f}, less than {MIN}")
+        if not v.get("sign") or not v.get("ascii") or not v["ascii"].isascii():
+            raise Bad(f"tokens.json: {job} needs a sign and an ascii sign, or it says nothing without colour")
+    p["ink"] = json.loads((BRAND / "screens/ink.json").read_text(encoding="utf-8"))
+    for letter, a in p["ink"].items():
+        if len(letter) != 1 or a.get("job", JOBS[0]) not in JOBS:
+            raise Bad(f"ink.json: {letter!r}: {a}")
     return p
 
 
 def raster(svg, w, h, out, scale=2, ground="transparent"):
+    """A picture of an SVG, scale times its size. With at most 256 colours, which these drawings don't exceed by an amount anyone sees."""
     page = SCRATCH / f"{out.parent.name}-{out.stem}.html"
     page.write_text(f'<!doctype html><meta charset="utf-8"><style>html,body{{margin:0;background:{ground}}}svg{{display:block}}</style>{svg}', encoding="utf-8")
     exe = next(b for b in BROWSERS if pathlib.Path(b).exists())
     subprocess.run([exe, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", f"--user-data-dir={SCRATCH / 'chrome' / (out.parent.name + '-' + out.stem)}",
                     f"--window-size={w},{h}", f"--force-device-scale-factor={scale}", "--default-background-color=00000000",
                     f"--screenshot={out}", page.as_uri()], check=True, capture_output=True, timeout=60)
+    if ground == "transparent" and w > 200:
+        Image.open(out).convert("RGB").quantize(256, dither=Image.Dither.NONE).save(out, optimize=True)
 
 
 # ---- pictures -------------------------------------------------------------------------------------------------------
 
-def screen(d, name, p, cols=80, rows=24):
-    lines = grid(d / f"{name}.txt", cols, rows)
-    check_chars(d / f"{name}.txt", lines)
-    inks = [l.ljust(cols) for l in grid(d / f"{name}.ink", cols, rows, exact=False)]
+def check_frame(path, lines):
+    """Every screen shows the project, whether an agent works, whether something waits, and the keys."""
+    top, tabs, keys = lines[0], lines[1], lines[-1]
+    for ok, what in ((top.startswith(" tapehand   ") and (".tapeh.json" in top or "no project" in top), "the project on line 1"),
+                     (re.search(r"(connected, idle|working|not connected|no agent)", top), "on line 1 whether an agent is working"),
+                     (all(f"{i} {n}" in tabs for i, n in enumerate(("Session", "Listen", "Agent", "Plugins", "Setup"), 1)), "the five screens on line 2"),
+                     (re.search(r"(\d+ waiting for approval|nothing waits)", tabs), "on line 2 whether something waits for approval"),
+                     ("? keys" in keys and "q quit" in keys, "the keys on the last line")):
+        if not ok:
+            raise Bad(f"{path}: doesn't show {what}")
+
+
+def screen_names():
+    return sorted(f.stem for f in (BRAND / "screens").glob("*.txt"))
+
+
+def check_screen(name, p):
+    size = re.search(r"-(\d+)x(\d+)$", name)
+    if not size:
+        raise Bad(f"screens/{name}.txt: the size isn't in the name")
+    cols, rows = map(int, size.groups())
+    path = BRAND / "screens" / f"{name}.txt"
+    lines = grid(path, cols, rows)
+    check_chars(path, lines, ascii_only="-ascii-" in name)
+    check_frame(path, lines)
+    inks = [l.ljust(cols) for l in grid(path.with_suffix(".ink"), cols, rows, exact=False)]
     inks += [" " * cols] * (rows - len(inks))
+    for r, l in enumerate(inks):
+        for c, i in enumerate(l):
+            if i != " " and i not in p["ink"]:
+                raise Bad(f"screens/{name}.ink:{r + 1}: {i!r} at column {c + 1} isn't in ink.json")
+    return lines, inks
+
+
+def screen(name, p, extra=()):
+    lines, inks = check_screen(name, p)
+    cols, rows = len(lines[0]), len(lines)
     known = {" ": {}, **p["ink"]}
     pad, w, h = 16, cols * W + 32, rows * H + 32
     jobs = []
-    for mode in ("dark", "light", "nocolor"):
-        m = "dark" if mode == "nocolor" else mode
+    for mode in ("dark", "light", *extra):
+        m = "light" if mode.startswith("light") else "dark"
         ground, plain, out = SHOWN[m], TEXT[m], []
         for r, (l, k) in enumerate(zip(lines, inks)):
             for c, (ch, i) in enumerate(zip(l, k)):
-                if i not in known:
-                    raise Bad(f"{d / name}.ink:{r + 1}: {i!r} at column {c + 1} isn't in the palette's ink")
-                a = known[i]
-                color = p["jobs"][a["job"]][m] if a.get("job") and mode != "nocolor" else plain
+                a, color = known[i], plain
+                if a.get("job") and mode != "nocolor":
+                    t = p["jobs"][a["job"]][m]
+                    color = ansi(t["ansi256"]) if mode.endswith("256") else t["hex"]
                 x, y = pad + c * W, pad + r * H
                 if a.get("reverse"):
                     out.append(f'<rect x="{x}" y="{y}" width="{W}" height="{H}" fill="{color}"/>')
@@ -247,35 +315,38 @@ def screen(d, name, p, cols=80, rows=24):
                 if ch != " ":
                     out.append(cell(x, y, ch, color, a.get("bold", False)))
         svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" shape-rendering="auto"><rect width="{w}" height="{h}" fill="{ground}"/>{"".join(out)}</svg>'
-        jobs.append((svg, w, h, d / f"drawing-{name}-{mode}.png"))
+        jobs.append((svg, w, h, (BRAND / "screens" if mode in GROUNDS else SCRATCH) / f"drawing-{name}-{mode}.png"))
     return jobs
 
 
-def palette_sheet(d, p):
+def palette_sheet(p):
+    """For each job on dark and on light: the sign in its colour, true colour, its contrast, 256 colours, and the name of the 16."""
     groups = {}
     for job, v in p["jobs"].items():
         groups.setdefault(job.split(".")[0], []).append((job.split(".", 1)[1], v))
-    pw, row, col = 800, 26, 390
-    halves = [[], []]
-    for g in groups.items():                                   # two columns, about equally long
-        halves[0 if sum(len(x[1]) + 2 for x in halves[0]) <= sum(len(x[1]) + 2 for x in halves[1]) else 1].append(g)
-    h = 24 + row * max(sum(len(x[1]) + 2 for x in half) for half in halves)
+    pw, row = 760, 25
+    h = 74 + row * (len(p["jobs"]) + len(groups)) + 12 * len(groups)
     out = []
-    for i, m in enumerate(("dark", "light")):
+    for i, m in enumerate(GROUNDS):
+        x, y, plain = i * pw + 24, 24, TEXT[m]
         out.append(f'<rect x="{i * pw}" width="{pw}" height="{h}" fill="{SHOWN[m]}"/>')
-        for j, half in enumerate(halves):
-            x, y = i * pw + 24 + j * col, 24
-            for g, jobs in half:
-                out.append(text(x, y + 17, g, TEXT[m], 15, True))
+        for dx, label in ((0, f"on {m}"), (150, "sign"), (290, "true colour"), (430, "contrast"), (520, "256"), (610, "16")):
+            out.append(text(x + dx, y + 17, label, plain, 13, True))
+        y += row + 8
+        for g, jobs in groups.items():
+            out.append(text(x, y + 17, g, plain, 14, True))
+            y += row
+            for name, v in jobs:
+                t, c256 = v[m], ansi(v[m]["ansi256"])
+                sign = v["sign"] if len(v["sign"]) <= 12 else ""
+                out.append(text(x + 14, y + 17, name, t["hex"], 14) + text(x + 150, y + 17, sign, t["hex"], 14, True))
+                out.append(f'<rect x="{x + 290}" y="{y + 3}" width="34" height="18" fill="{t["hex"]}"/>' + text(x + 334, y + 17, t["hex"], plain, 13))
+                out.append(text(x + 440, y + 17, f"{worst(t['hex'], m):4.1f}", plain, 13))
+                out.append(f'<rect x="{x + 520}" y="{y + 3}" width="34" height="18" fill="{c256}"/>' + text(x + 562, y + 17, str(t["ansi256"]), plain, 13))
+                out.append(text(x + 610, y + 17, t["ansi16"], plain, 13))
                 y += row
-                for name, v in jobs:
-                    out.append(f'<rect x="{x}" y="{y + 3}" width="34" height="20" fill="{v[m]}"/>')
-                    out.append(text(x + 44, y + 18, v["sign"][:9], v[m], 14))
-                    out.append(text(x + 128, y + 18, name, v[m], 14))
-                    out.append(text(x + 238, y + 18, v[m], TEXT[m], 13) + text(x + 306, y + 18, f"{worst(v[m], m):4.1f}", TEXT[m], 13))
-                    y += row
-                y += row
-    return [(f'<svg xmlns="http://www.w3.org/2000/svg" width="{2 * pw}" height="{h}">{"".join(out)}</svg>', 2 * pw, h, d / "palette.png", 2)]
+            y += 12
+    return [(f'<svg xmlns="http://www.w3.org/2000/svg" width="{2 * pw}" height="{h}">{"".join(out)}</svg>', 2 * pw, h, BRAND / "palette.png", 1.5)]
 
 
 def inline(path, x, y, h, color):
@@ -289,12 +360,13 @@ def inline(path, x, y, h, color):
     return f'<g color="{color}" fill="{color}" transform="translate({x} {y}) scale({k}) translate({-vb[0]} {-vb[1]})">{body}</g>', vb[2] * k
 
 
-def mark_sheet(d):
+def mark_sheet():
+    d = BRAND / "mark"
     uni, asc = (grid(d / n, 40, 5, exact=False) for n in ("mark.txt", "mark-ascii.txt"))
     check_chars(d / "mark.txt", uni)
     check_chars(d / "mark-ascii.txt", asc, ascii_only=True)
     pw, h, out, name_ink = 800, 560, [], {"dark": "#f2f2f2", "light": TEXT["light"]}
-    tiny = {m: SCRATCH / f"{d.name}-16-{m}.png" for m in name_ink}      # real 16 x 16 pictures, enlarged 8 times below
+    tiny = {m: SCRATCH / f"mark-16-{m}.png" for m in name_ink}      # real 16 x 16 pictures, enlarged 8 times below
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(lambda m: raster(f'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">{inline(d / "mark-16.svg", 0, 0, 16, name_ink[m])[0]}</svg>',
                                        16, 16, tiny[m], 1, SHOWN[m]), tiny))
@@ -314,29 +386,41 @@ def mark_sheet(d):
             for r, l in enumerate(lines):
                 out += [cell(x0 + 340 + c * W, y + r * H, ch, ink, False) for c, ch in enumerate(l) if ch != " "]
             out.append(text(x0 + 340, y - 8, label, TEXT[m], 12))
-    return [(f'<svg xmlns="http://www.w3.org/2000/svg" width="{2 * pw}" height="{h}">{"".join(out)}</svg>', 2 * pw, h, d / "mark.png", 2)]
+    return [(f'<svg xmlns="http://www.w3.org/2000/svg" width="{2 * pw}" height="{h}">{"".join(out)}</svg>', 2 * pw, h, d / "sheet.png", 1.5)]
 
 
 def main(args):
-    if not args:
-        sys.exit(__doc__)
+    only = [a for a in args if not a.startswith("--")]
+    if unknown := {a for a in args if a.startswith("--")} - {"--check", "--nocolor", "--256"}:
+        sys.exit(f"{', '.join(unknown)}?\n\n{__doc__}")
     if not (FONTS / "CascadiaMono.ttf").exists() or not SCRATCH.is_dir():
         sys.exit(f"No CascadiaMono.ttf in {FONTS}, or no folder {SCRATCH}: set TAPEHAND_FONTS and TAPEHAND_SCRATCH (see the top of this file)")
-    for a in args:
-        d = pathlib.Path(a).resolve()
-        try:
-            p = load_palette(d)
-            low = min((worst(v[m], m), job, m) for job, v in p["jobs"].items() for m in GROUNDS)
-            jobs = screen(d, "session", p) + palette_sheet(d, p) + mark_sheet(d)
-            with ThreadPoolExecutor(5) as pool:
-                list(pool.map(lambda j: raster(*j), jobs))
-        except Bad as e:
-            sys.exit(f"{e}")
-        print(f"{d.name}: {len(p['jobs'])} jobs, lowest contrast {low[0]:.2f} ({low[1]}, {low[2]}); session 80 x 24; pictures written")
-        for label, jobs in (("tracks", ["track.voice", "track.music", "track.effects", "track.other"]), ("meters", ["meter.fine", "meter.close", "meter.over"]),
-                            ("results", ["result.passed", "result.warning", "result.failed"])):
-            n, pair, m = closest(p, jobs)
-            print(f"  without red or green, closest {label}: {pair} on {m}, distance {n:.0f}")
+    extra = ["nocolor"] * ("--nocolor" in args) + ["dark-256", "light-256"] * ("--256" in args)
+    try:
+        p = load_tokens()
+        names = screen_names()
+        if missing := set(only) - set(names) - {"palette", "mark"}:
+            raise Bad(f"no screen {', '.join(missing)}; there are {', '.join(names)}, palette and mark")
+        chosen = [n for n in names if not only or n in only]
+        for n in chosen:
+            check_screen(n, p)
+        for what, of in (("hex", lambda t: t["hex"]), ("ansi256", lambda t: ansi(t["ansi256"]))):
+            low = min((worst(of(v[m]), m), job, m) for job, v in p["jobs"].items() for m in GROUNDS)
+            print(f"{what}: {len(p['jobs'])} jobs, lowest contrast {low[0]:.2f} ({low[1]}, {low[2]}); closest to someone who can't see red or green:")
+            for g in ("track", "meter", "change", "result"):
+                n, pair, m = closest(p, [j for j in p["jobs"] if j.startswith(g + ".")], of)
+                print(f"  {g}: {pair} on {m}, distance {n:.0f}")
+        print(f"{len(chosen)} screens: size, characters and frame are right")
+        if "--check" in args:
+            return
+        jobs = [j for n in chosen for j in screen(n, p, extra)]
+        jobs += palette_sheet(p) if not only or "palette" in only else []
+        jobs += mark_sheet() if not only or "mark" in only else []
+        with ThreadPoolExecutor(6) as pool:
+            list(pool.map(lambda j: raster(*j), jobs))
+        print("\n".join(str(j[3]) for j in jobs))
+    except Bad as e:
+        sys.exit(f"{e}")
 
 
 if __name__ == "__main__":

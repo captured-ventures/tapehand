@@ -1,0 +1,24 @@
+ tapehand   no project in this folder                        no agent connected 
+ [1 Session]  2 Listen  3 Agent  4 Plugins  5 Setup               nothing waits 
+                                                                                
+                                                                                
+   There is no project in this folder yet.                                      
+   A project is one small file. It lists your recordings, and it keeps the      
+   cuts and settings, so that your recordings stay as they are.                 
+                                                                                
+                                                                                
+   Let your agent start one                                                     
+   Connect Claude Code, once, in this folder:                                   
+     claude mcp add tapeh -- tapeh mcp show.tapeh.json --auto-mode              
+   Then tell it what you have and what you want to hear.                        
+                                                                                
+                                                                                
+   Or start one yourself                                                        
+     tapeh init show.tapeh.json                                                 
+     tapeh add-track show.tapeh.json host.wav --role voice                      
+                                                                                
+                                                                                
+   The project opens here as soon as the file exists.                           
+                                                                                
+                                                                                
+ n new project here  o open another folder  5 setup  ? keys  q quit             

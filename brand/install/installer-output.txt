@@ -1,0 +1,67 @@
+What the installer prints. DRAFT, 2026-12-22: neither script exists yet.
+
+Real:      0.1.0 is the version in Cargo.toml, not released yet. The Release
+           workflow makes archives with these names, and SHA256SUMS. All
+           commands exist.
+Proposed:  the four steps and their numbers, which are those of the page; the
+           folders; the PATH, on Windows also that of the open window; the
+           check of the archive against SHA256SUMS; and that the scripts are
+           made anew for each release and know its version, for the first line.
+Variable:  <you> is the name of the user. On Linux, block 1 says "Linux on
+           x86-64" and linux-x64. If the folder is on the PATH already, 4 says
+           so, and "in a new terminal" goes. In block 3, 1 says what was found;
+           on Windows the cargo command has no backslash and is one line.
+Rules:     ASCII only and at most 80 columns, because PowerShell 5.1 and LANG=C
+           mangle the rest. No colour. Block 3 ends with an exit code that
+           isn't 0. The quotes around "--" in block 2 have to stay: PowerShell
+           drops a bare -- if claude is a script, as npm installs it.
+
+
+== 1. macOS and Linux: it worked ===============================================
+
+tapehand 0.1.0
+
+|1 This is macOS on Apple silicon. There are programs for it.
+|2 Downloaded tapeh-0.1.0-macos-arm64.tar.gz. Its checksum is right.
+|3 Copied tapeh and tapeh-plugin-host to ~/.local/bin,
+|  and the README and licences to ~/.local/share/tapeh.
+|4 Added ~/.local/bin to your PATH, with one line in ~/.zshrc.
+
+Next, in a new terminal, go to the folder with your recordings and connect
+Claude Code:
+  claude mcp add tapeh -- tapeh mcp show.tapeh.json --auto-mode
+Or start a project yourself:
+  tapeh init show.tapeh.json
+
+
+== 2. Windows: it worked =======================================================
+
+tapehand 0.1.0
+
+|1 This is Windows on x86-64. There are programs for it.
+|2 Downloaded tapeh-0.1.0-windows-x64.zip. Its checksum is right.
+|3 Copied tapeh.exe, tapeh-plugin-host.exe, the README and the licences to
+|  C:\Users\<you>\AppData\Local\Programs\tapeh
+|4 Added that folder to the PATH of your user, and of this window.
+
+The programs aren't signed: Windows may ask before the first start.
+
+Next, go to the folder with your recordings and connect Claude Code:
+  claude mcp add tapeh "--" tapeh mcp show.tapeh.json --auto-mode
+Or start a project yourself:
+  tapeh init show.tapeh.json
+
+
+== 3. There are no programs for this system ====================================
+
+tapehand 0.1.0
+
+|1 This is macOS on an Intel processor. There are no programs for it.
+|  There are for macOS on Apple silicon, and Windows and Linux on x86-64.
+
+Stopped. Nothing was downloaded, and nothing on this computer was changed.
+
+You can build tapehand from source, but it hasn't been tested on this system.
+That takes a current stable Rust (https://rustup.rs) and a minute or two:
+  cargo install --locked --git https://github.com/captured-ventures/tapehand \
+    tapehand-cli tapehand-plugin-host

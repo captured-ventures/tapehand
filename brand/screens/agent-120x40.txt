@@ -1,0 +1,40 @@
+ tapehand   interview.tapeh.json   14.0 s                                                   Claude Code connected, idle 
+ 1 Session  2 Listen  [3 Agent]  4 Plugins  5 Setup                                             1 waiting for approval  
+ ┃ done by the agent, with the same number as on Session                                           5 of 5 checks passed 
+                                                                                                                        
+     who    what changed                               before                     now                                   
+►┃1  agent  Cut 6.55–8.55 s: 2.0 s of a long pause.    pause 2.5 s, mix 16.0 s  → pause 0.5 s, mix 14.0 s               
+ ┃2  agent  Music now ducks under host and guest.      always at its level      → 6.3 dB down while someone speaks      
+ ┃3  agent  Set the loudness target and a peak limit.  no loudness target       → −16 LUFS, peaks ≤ −1 dBTP             
+                                                                                                                        
+ ┌─ ┃1 in detail ─────────────────────────────────────────────────────────────────────────────────────────────────────┐ 
+ │  what          2.0 s are out of every track at the same place, so the voices and the music stay together.          │ 
+ │  why           The checks allow no silence of 1.5 s or more in the voices. This pause was 2.5 s long.              │ 
+ │                                                                                                                    │ 
+ │  Side A           ▂▅▅▅▅▅▄▂▃▃▄▃▃▂▃▄▄▄▄▄▂      ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱    ▂▃▁   ▂▃▄▃         ▁▁                     │ 
+ │  as recorded   █▆▅█████████████████████▇▇▄▁▁▁╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱▁▁▁▃██████████▇▅▅▅▅▆▇▇████▇███                │ 
+ │                                           └─────── pause 2.5 s ────────┘                                           │ 
+ │                                                                                                                    │ 
+ │  Side B           ▂▅▅▅▅▅▄▂▃▃▄▃▃▂▃▄▄▄▄▄▂      ┃   ▂▃▁   ▂▃▄▃         ▁▁                                             │ 
+ │  the mix       █▆▅█████████████████████▇▇▄▁▁▁┃▁▁▃██████████▇▅▅▅▅▆▇▇████▇███                                        │ 
+ │                                           └────┘ pause 0.5 s                                                       │ 
+ │                                                                                                                    │ 
+ │  undo          The 2.0 s come back and the mix is 16.0 s long again. The check for long silences would then fail.  │ 
+ │                Undo takes back the newest change first: 3, then 2, then this one.                                  │ 
+ └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘ 
+                                                                                                                        
+ Checked by tapehand itself.  It never reads what the agent claims.                                                     
+ ┌ check ────────────── what that is ─────────────────────── measured ────── must be ────────────────── result ───────┐ 
+ │ loudness             to the ear, over the whole length    −16.00 LUFS     −16 LUFS ±0.5              passed        │ 
+ │ true peak            the highest point of the signal       −7.91 dBTP     −1 dBTP or lower           passed        │ 
+ │ long silences        in the voice tracks                  none            none of 1.5 s or more      passed        │ 
+ │ host and guest       how far apart in loudness            1.0 LU apart    3 LU apart or less         passed        │ 
+ │ music under voices   while someone speaks                 6.3 dB down     4 dB down or more          passed        │ 
+ └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘ 
+                                                                                                                        
+ ▙▟ 4 waits for you  Render the whole mix to renders/final.wav. Held because it is a full render.  a to decide          
+                                                                                                                        
+ signs  ┃ done by the agent   │ done by you   ▙▟ waits for you   undone  replaces "agent" once a change is taken back   
+                                                                                                                        
+                                                                                                                        
+ ↑↓ change  enter details  a approvals  u undo 3  ? keys  q quit                                                        

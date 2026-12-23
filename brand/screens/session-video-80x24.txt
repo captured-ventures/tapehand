@@ -1,0 +1,24 @@
+ tapehand   explainer.tapeh.json   20.000 s         Claude Code connected, idle 
+ [1 Session]  2 Listen  3 Agent  4 Plugins  5 Setup               nothing waits 
+ exactly as long as the picture                                     No problems 
+                                                                                
+ Side A        nothing was cut                                                  
+                                                                                
+ Side B        ▼0 s  2     4     6     8     10    12    14    16    18  20     
+ the mix       ┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──┬──     
+►vo               ├line1.wav ┤          ├line2.wav ───┤                         
+                  ▅▇ ▂▄▄▁ ▁▃▆▅           ▂▅▅▃ ▆▄▂ ▄  ▂▄▂                        
+               ▁▁▁████████████▁▁▁▁▁▁▁▁▁▁▇████████▆█▇████▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁     
+ music         ├looped on the bar, to the end of the picture ─────────────┤     
+               ▇▇▆▂▂▂▂▂▂▂▂▂▂▂▂▇▆▇▇▇▆▆▇▆▇▅▂▂▂▂▂▂▂▂▂▂▂▂▂▂▅▇▇▇▇▆▇▆▇▇▆▇▆▇▇▆▇▆▇▅     
+ 9.8 dB down      └──ducked──┘          └────ducked───┘                         
+                                                                                
+ ┌ track ─ kind ── level ─── effects ─────── notes ───────────────────────────┐ 
+ │ vo      voice    0.0 dB   broadcast       2 clips                          │ 
+ │ music   music   −6.0 dB   none            loops, ducks under vo            │ 
+ │ mix                       loudness   −14.0 LUFS   target −14      fine     │ 
+ │                           true peak   −2.0 dBTP   limit −1 dBTP   fine     │ 
+ └─ all tracks: pan centre, not muted ────────────────────────────────────────┘ 
+                                                                                
+                                                                                
+ ←→ move  ↑↓ track  enter details  a approvals  u undo  ? keys  q quit          

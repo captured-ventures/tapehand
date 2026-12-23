@@ -1,0 +1,24 @@
+ tapehand   no project in this folder                        no agent connected 
+ 1 Session  2 Listen  [3 Agent]  4 Plugins  5 Setup               nothing waits 
+                                                                                
+                                                                                
+   There is no project in this folder yet, so no agent has done anything.       
+                                                                                
+   What you will see here                                                       
+   ┃1       Each change the agent makes, in plain words, with the value         
+            before and the value now. You can undo it.                          
+                                                                                
+   ▙▟       What waits for your approval, and why:                              
+            the final render, or a long cut.                                    
+                                                                                
+   passed   What tapehand measures at the end. It never reads what the          
+            agent claims.                                                       
+                                                                                
+                                                                                
+   Connect Claude Code, once, in this folder                                    
+     claude mcp add tapeh -- tapeh mcp show.tapeh.json --auto-mode              
+   Then tell it what you have and what you want to hear.                        
+                                                                                
+   Its first change appears here as soon as it is made.                         
+                                                                                
+ n new project here  o open another folder  5 setup  ? keys  q quit             
