@@ -45,6 +45,7 @@ pub mod builtins;
 pub mod ducking;
 pub mod history;
 pub mod ops;
+pub mod paths;
 pub mod plugins;
 pub mod render;
 
