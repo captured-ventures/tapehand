@@ -1611,7 +1611,7 @@ dependencies = [
 
 [[package]]
 name = "tapehand-addr"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1620,7 +1620,7 @@ dependencies = [
 
 [[package]]
 name = "tapehand-agent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1632,7 +1632,7 @@ dependencies = [
 
 [[package]]
 name = "tapehand-analysis"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "schemars",
  "serde",
@@ -1641,7 +1641,7 @@ dependencies = [
 
 [[package]]
 name = "tapehand-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "serde_json",
@@ -1657,7 +1657,7 @@ dependencies = [
 
 [[package]]
 name = "tapehand-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rtrb",
  "serde",
@@ -1666,7 +1666,7 @@ dependencies = [
 
 [[package]]
 name = "tapehand-corpus"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1679,7 +1679,7 @@ dependencies = [
 
 [[package]]
 name = "tapehand-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ebur128",
  "nnnoiseless",
@@ -1689,7 +1689,7 @@ dependencies = [
 
 [[package]]
 name = "tapehand-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rmcp",
  "serde",
@@ -1701,7 +1701,7 @@ dependencies = [
 
 [[package]]
 name = "tapehand-media"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "symphonia",
  "tapehand-wavio",
@@ -1709,7 +1709,7 @@ dependencies = [
 
 [[package]]
 name = "tapehand-ops"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jsonschema",
  "schemars",
@@ -1728,7 +1728,7 @@ dependencies = [
 
 [[package]]
 name = "tapehand-plugin-host"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap-sys",
  "core-foundation-sys",
@@ -1742,7 +1742,7 @@ dependencies = [
 
 [[package]]
 name = "tapehand-plugins"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1750,7 +1750,7 @@ dependencies = [
 
 [[package]]
 name = "tapehand-project"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "schemars",
  "serde",
@@ -1759,7 +1759,7 @@ dependencies = [
 
 [[package]]
 name = "tapehand-test-plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap-sys",
  "vst3",
@@ -1767,14 +1767,14 @@ dependencies = [
 
 [[package]]
 name = "tapehand-timeline"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "tapehand-wavio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rubato",
 ]
