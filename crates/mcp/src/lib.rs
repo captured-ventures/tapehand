@@ -52,8 +52,8 @@
 //! arguments), since the op doesn't run. Limit: cuts separated by any gap are separate regions
 //! for `long_cut` (the total still counts them).
 //!
-//! Ops that write an output file may not name the project file, a track's audio file or
-//! anything under `.tapeh/` ([guard::check_outputs]), in any mode.
+//! An op that writes an output file refuses a file the project needs ([tapehand_ops::paths]), in any
+//! mode. The server checks that before it queues a call too ([guard::check_outputs]).
 //!
 //! `dry_run: true` calls are never gated (they write nothing). A gated call returns a normal
 //! (not error) result `{"status": "needs_approval", "pending_id", "op", "args", "kind", "reason",

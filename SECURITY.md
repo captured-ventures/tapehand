@@ -25,4 +25,4 @@ These are the lines it holds. A way across one of them is a security problem:
   your render. That is not a sandbox.
 - **An agent with other tools,** such as a shell, can do whatever those allow. The limits above are on tapehand's own tools.
 - **Links are followed.** A symbolic link inside the project's folder can lead out of it.
-- **On the command line, `tapeh` does what you type,** with any path.
+- **On the command line, `tapeh` does what you type,** with any path. One exception: a render doesn't replace a file its project needs.

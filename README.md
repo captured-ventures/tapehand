@@ -50,6 +50,10 @@ Every command is an operation from `crates/ops` (spec §6.4). `--json` prints a 
 `--dry-run` applies the change in memory and writes nothing, and every change is recorded so
 `tapeh undo` can revert it. Paths inside a project are relative to the project file's directory.
 
+A render replaces the output file if it exists, but never a file the project needs: the project file, audio its tracks and
+clips play, a plugin's preset, or anything in `.tapeh/`, where tapehand keeps its own files. Undo couldn't bring those back, so
+such an output is refused (exit 2) before anything is mixed, on a dry run too.
+
 ```sh
 tapeh init show.tapeh.json
 tapeh add-track show.tapeh.json audio/host.wav  --role voice          # id "host" from the file name
@@ -368,9 +372,8 @@ are not run:
 They return `{"status": "needs_approval", "pending_id": "p1", "op", "args", "kind", "reason",
 ...}` (not an error) and are queued in `<project dir>/.tapeh/pending.json` for the user to approve
 after the session; asking again for the same call doesn't queue it twice. Dry runs are never
-gated. `--yes` approves everything up front. In any mode, a render may not overwrite the project
-file, a track's audio, a plugin's preset or `.tapeh/`; a render creates missing folders for an output inside the
-project directory.
+gated. `--yes` approves everything up front. In any mode, a render may not overwrite a file the project needs (the same
+check as on the command line, see [Usage](#usage)); a render creates missing folders for an output inside the project directory.
 
 **Plugins.** Without `--plugins` the server runs none: there is no `plugins` tool, `insert` refuses kinds
 `vst3` and `clap`, and a project that has such inserts can't be rendered until they are bypassed. See [Plugins](#plugins).

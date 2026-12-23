@@ -270,6 +270,39 @@ fn io_errors_exit_4() {
     assert!(String::from_utf8_lossy(&o.stderr).contains("missing.tapeh.json"));
 }
 
+/// Undo can't bring back an overwritten recording. The commands are run in the project's folder,
+/// where the project's path is just its name.
+#[test]
+fn render_does_not_replace_what_the_project_needs() {
+    let s = Scratch::new("outputs");
+    s.wav("host.wav", 1, SampleFormat::F32, &sine(220.0, -12.0, FRAMES));
+    s.project(r#"{"id": "host", "file": "audio/host.wav"}"#);
+    let here = |args: &[&str]| Command::new(TAPEH).args(args).arg("--json").current_dir(s.proj()).output().unwrap();
+    let files = || ["audio/host.wav", "demo.tapeh.json"].map(|f| std::fs::read(s.proj().join(f)).unwrap());
+    let before = files();
+    let (host, project) = ("is the audio file of track \"host\"; write the output to another file", "is the project file; write the output to another file");
+    let mut cases = vec![
+        (vec!["render", "demo.tapeh.json", "-o", "audio/host.wav"], host),
+        (vec!["render", "demo.tapeh.json", "-o", "demo.tapeh.json"], project),
+        (vec!["render", "demo.tapeh.json", "-o", "./audio/../audio/host.wav", "--range", "0,1000"], host),
+        (vec!["op", "render", "demo.tapeh.json", "--args", r#"{"output":"audio/host.wav"}"#], host),
+        (vec!["render", "demo.tapeh.json", "-o", "audio/host.wav", "--dry-run"], host),
+        (vec!["render", "demo.tapeh.json", "-o", ".tapeh/x.wav"], "is in .tapeh"),
+    ];
+    if cfg!(windows) { cases.push((vec!["render", "demo.tapeh.json", "-o", "./audio/../AUDIO/HOST.WAV", "--range", "0,1000"], host)); }
+    for (args, what) in &cases {
+        expect_error(&here(args), 2, "usage", what);
+        assert_eq!(files(), before, "{args:?}");
+    }
+    assert!(!s.proj().join(".tapeh").exists());
+    // An earlier render may be replaced.
+    let r = report(&here(&["render", "demo.tapeh.json", "-o", "out/mix.wav"]));
+    std::fs::write(s.proj().join("out/mix.wav"), "older").unwrap();
+    assert_eq!(report(&here(&["render", "demo.tapeh.json", "-o", "out/mix.wav"]))["sha256"], r["sha256"]);
+    assert!(std::fs::read(s.proj().join("out/mix.wav")).unwrap().starts_with(b"RIFF"));
+    assert_eq!(files(), before);
+}
+
 // ---- Stage 3: timeline edits, automation, resampling on load ----
 
 /// Write `demo.tapeh.json` with these tracks and this timeline object.

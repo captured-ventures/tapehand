@@ -757,7 +757,8 @@ fn create_output_dir(ctx: &Ctx, arg: &str, output: &Path) -> Result<(), OpError>
     std::fs::create_dir_all(parent).map_err(|e| OpError::Io(format!("cannot create the folder {}: {e}", parent.display())))
 }
 
-/// Render `project` to `output` (relative to the project directory, or absolute). Writes the WAV
+/// Render `project` to `output` (relative to the project directory, or absolute). Refuses, before
+/// it mixes anything, an output the project needs ([crate::paths::check_output]). Writes the WAV
 /// atomically unless `ctx.dry_run`, creating missing folders inside the project directory. `bus`:
 /// render that bus instead of the main mix. `range`:
 /// write only output samples `[start, end)` (a preview; `end` past the program is cut to it).
@@ -765,6 +766,8 @@ pub fn render(ctx: &Ctx, project: &Project, output: &str, format: SampleFormat, 
     if let Some((s, e)) = range {
         if s >= e { return Err(OpError::Usage(format!("range: start {s} must be before end {e}"))); }
     }
+    // Also on a dry run: it says what the real one would do.
+    crate::paths::check_output(&ctx.dir, ctx.project_file.as_deref(), Some(project), "output", output)?;
     // spec §6.4: paths are relative to the project directory; an absolute output is used as given
     let output_arg = output;
     let output = &ctx.dir.join(output);

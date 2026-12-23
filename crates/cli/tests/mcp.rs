@@ -247,6 +247,12 @@ fn approval_gate_in_auto_mode() {
     let s = Scratch::new("gate");
     let mut srv = Server::start(&s, &["--auto-mode", "--max-cut-seconds", "0.5"]);
     let pending_file = s.proj().join(".tapeh/pending.json");
+    // A call that is held doesn't run, so its output is checked before it is put on the list.
+    for out in ["audio/tone.wav", "demo.tapeh.json", ".tapeh/x.wav"] {
+        let r = srv.call("render", json!({"output": out}));
+        assert_eq!(r["structuredContent"]["error"]["code"], 2, "{r}");
+    }
+    assert!(!pending_file.exists());
 
     // A full render is not run; it is queued.
     let r = srv.call("render", json!({"output": "final.wav"}));

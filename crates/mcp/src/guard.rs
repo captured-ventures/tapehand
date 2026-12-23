@@ -2,39 +2,11 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use tapehand_ops::paths::check_output;
+pub use tapehand_ops::paths::{absolute, normalize, within};
 use tapehand_ops::OpError;
 use tapehand_project::{Project, MAX_TIME};
 use serde_json::{json, Value};
-
-/// `p` made absolute (against the current directory) and normalized lexically (`.` dropped,
-/// `..` popped; symlinks are not followed).
-pub fn absolute(p: &Path) -> PathBuf { normalize(&std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())) }
-
-/// Lexical normalization.
-pub fn normalize(p: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for c in p.components() {
-        match c {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                // Never pop past the root or the drive.
-                if matches!(out.components().next_back(), Some(Component::Normal(_))) { out.pop(); }
-            }
-            c => out.push(c.as_os_str()),
-        }
-    }
-    out
-}
-
-fn same(a: &std::ffi::OsStr, b: &std::ffi::OsStr) -> bool {
-    if cfg!(windows) { a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase() } else { a == b }
-}
-
-/// `p` is `base` or inside it (both absolute and normalized; case-insensitive on Windows).
-pub fn within(p: &Path, base: &Path) -> bool {
-    let mut pc = p.components();
-    base.components().all(|b| pc.next().is_some_and(|c| same(c.as_os_str(), b.as_os_str())))
-}
 
 /// Could this string, used as a path, leave the directory it is joined to? (A drive or UNC
 /// prefix, a root, or a `..` component; on Windows `\x` and `C:x` count, though neither is
@@ -87,32 +59,12 @@ pub fn check_paths(args: &Value, dir: &Path, allow: &[PathBuf]) -> Result<(), Op
     walk(args, &mut String::new(), dir, allow)
 }
 
-fn same_path(a: &Path, b: &Path) -> bool { within(a, b) && within(b, a) }
-
-/// For ops that write an output file (render): refuse a string argument that names the project
-/// file, a track's audio file, a plugin insert's preset or anything under `.tapeh/` (overwriting
-/// them is not undoable).
+/// For ops that write an output file (render): refuse any string argument that names a file the
+/// project needs ([tapehand_ops::paths::check_output]). The op checks its output itself, but only
+/// when it runs, and a call held for approval doesn't.
 pub fn check_outputs(args: &Value, dir: &Path, project_file: &Path, project: Option<&Project>) -> Result<(), OpError> {
-    let Some(m) = args.as_object() else { return Ok(()) };
-    let state = dir.join(".tapeh");
-    for (k, v) in m {
-        let Some(s) = v.as_str() else { continue };
-        let p = normalize(&dir.join(s));
-        let hit = if same_path(&p, project_file) {
-            Some("the project file".to_string())
-        } else if within(&p, &state) {
-            Some("the server's state directory .tapeh".to_string())
-        } else {
-            project.and_then(|pr| {
-                let plays = |t: &tapehand_project::Track| std::iter::once(t.file.as_str()).chain(t.clips.iter().filter_map(|c| c.file.as_deref())).any(|f| same_path(&p, &normalize(&dir.join(f))));
-                let preset = |i: &tapehand_project::Insert| i.preset.as_ref().is_some_and(|f| same_path(&p, &normalize(&dir.join(f))));
-                pr.tracks.iter().find(|t| plays(t)).map(|t| format!("the audio file of track {:?}", t.id))
-                    .or_else(|| pr.tracks.iter().flat_map(|t| &t.inserts).chain(pr.buses.iter().flat_map(|b| &b.inserts)).find(|i| preset(i)).map(|i| format!("the preset of insert {:?}", i.id)))
-            })
-        };
-        if let Some(what) = hit {
-            return Err(OpError::Usage(format!("{k}: {s:?} is {what}; write the output to another file")));
-        }
+    for (k, v) in args.as_object().into_iter().flatten() {
+        if let Some(s) = v.as_str() { check_output(dir, Some(project_file), project, k, s)?; }
     }
     Ok(())
 }

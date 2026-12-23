@@ -268,7 +268,8 @@ enum Cmd {
         /// The project file (*.tapeh.json). Track paths in it are relative to its directory.
         project: PathBuf,
         /// Output WAV path. A relative path is relative to the project file's directory (like the
-        /// track paths); an absolute path is used as given. Replaced if it exists.
+        /// track paths); an absolute path is used as given. Replaced if it exists, unless it is
+        /// the project file, audio or a plugin preset the project uses, or in .tapeh/: those are refused.
         #[arg(short, long)]
         output: String,
         /// Output sample format.
