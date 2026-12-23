@@ -512,7 +512,11 @@ fn the_user_approves_or_rejects_after_the_session() {
     hold(&s, &[("render", json!({ "output": "renders/final.wav" }))]);
     assert_eq!(waiting(&s), ["p4"]);
     // A mistyped project isn't an empty list.
-    assert_eq!(tapeh(&s, &["requests", "dmo.tapeh.json"]).0, 4);
+    for args in [&["requests", "dmo.tapeh.json"][..], &["approve", "dmo.tapeh.json", "p4"], &["reject", "dmo.tapeh.json", "p4"]] {
+        let (code, r, _) = tapeh(&s, args);
+        assert_eq!(code, 4, "{r}");
+        assert!(r["error"]["message"].as_str().unwrap().contains("there is no project file"), "{r}");
+    }
 }
 
 #[test]

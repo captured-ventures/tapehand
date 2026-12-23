@@ -23,6 +23,13 @@ pub fn waiting(project_file: &Path) -> Result<Vec<Item>, OpError> {
     Ok(pending::load(&dir)?.items.into_iter().filter(|i| is_file(&dir.join(&i.project), project_file)).collect())
 }
 
+/// [waiting], for a project the user typed: a wrong name would otherwise look like an empty list.
+fn waiting_in(project_file: &Path) -> Result<Vec<Item>, OpError> {
+    let items = waiting(project_file)?;
+    if items.is_empty() && !project_file.exists() { return Err(OpError::Io(format!("there is no project file {}", project_file.display()))); }
+    Ok(items)
+}
+
 /// How a request may run when it is approved.
 #[derive(Clone, Debug, Default)]
 pub struct Limits {
@@ -64,9 +71,7 @@ pub fn describe(i: &Item) -> String {
 /// `tapeh requests`: what waits, as JSON and for people.
 pub fn list(project: &Path) -> Result<(Value, String), OpError> {
     let file = absolute(project);
-    let items = waiting(&file)?;
-    // A mistyped name would otherwise look like an empty list.
-    if items.is_empty() && !file.exists() { return Err(OpError::Io(format!("there is no project file {}", file.display()))); }
+    let items = waiting_in(&file)?;
     let mut text = match items.len() {
         0 => "nothing is waiting for your approval".to_string(),
         1 => "1 request is waiting for your approval:".to_string(),
@@ -80,7 +85,7 @@ pub fn list(project: &Path) -> Result<(Value, String), OpError> {
 }
 
 fn find(file: &Path, id: &str) -> Result<Item, OpError> {
-    let items = waiting(file)?;
+    let items = waiting_in(file)?;
     let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
     items.into_iter().find(|i| i.id == id).ok_or_else(|| {
         OpError::Invalid(format!("no request {id:?} is waiting for {} (waiting: {})", file.display(), if ids.is_empty() { "none".into() } else { ids.join(", ") }))
