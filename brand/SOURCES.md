@@ -16,7 +16,7 @@ Neither font file is in the repository. Names of plugins, of Claude Code and of 
 ## Numbers in the screens
 - **From the brief:** both projects, the agent's four steps, the five checks, the failed check ("−18.2 LUFS", which the brief made up).
 - **By arithmetic:** 16.0 s before the cut and 2.5 s of pause (14.0 + 2.0, 0.5 + 2.0). −10.1 dBTP in the failed state (−7.9 − 2.2). On Listen,
-  7.5 s on side B is 9.5 s on side A. 205 plugins is 4 + 199 + 1 + 1.
+  7.5 s on side B is 9.5 s on side A. 205 plugins is 1 + 199 + 3 + 1 + 1.
 - **From the manual and the spec:** what waits for approval and from which length, `--plugins`, `--allow-paths`, Claude Code 2.1.354, the names
   and settings of plugins, why a 32-bit one can't be loaded, and that a missing file is a problem that stops the render.
 - **From the plugins' own source**, read on 2026-12-22: their makers. CHOWTapeModel says "chowdsp", Surge XT "Surge Synth Team", LSP "LSP" (its

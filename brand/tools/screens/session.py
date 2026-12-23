@@ -93,7 +93,9 @@ def card(c, top, mix=("−16.0 LUFS", " −7.9 dBTP"), notes=None, verdict=("bot
         c.put(r, col["track"], name, ink)
         c.put(r, col["kind"], kind)
         c.put(r, col["level"], "0.0 dB")
-        if name != missing:
+        if name == missing:
+            c.put(r, col["loud"], "file missing", "X")
+        else:
             c.put(r, col["loud"], loud)
             c.put(r, col["peak"], peak)
         c.parts(r, col["notes"], *notes.get(name, ()))
@@ -122,7 +124,6 @@ def small(state="", ascii_only=False):
         mix, verdict = ("−18.2 LUFS", "−10.1 dBTP"), ("loudness failed", "X")
     elif state == "problem":                            # the render that waited is gone: it couldn't be made without the file
         c.frame("Session", KEYS, waiting=0)
-        notes["music"] = (("file missing", "X"),)
         mix, verdict = ("not measured", "not measured"), ("can't be checked", "q")
     else:
         c.frame("Session", KEYS)

@@ -38,8 +38,8 @@ Break out the tab and nothing can be recorded over it: here that is **your appro
 - `┃1` a step that was done, by the agent (in the app) or the installer. The same number everywhere, on the timeline and in every list.
 - `│2 you` a change of yours. `▙▟ 4` waits for you. `undone` was taken back. `╱╱╱` was cut. `└ducked┘` is turned down. `├──┤` is a clip.
 - Every screen: project, agent, what waits on the top two lines, the keys on the last. `▶` and `⏸` turn into emoji: use words.
-- One key, one meaning, on every screen: `a` requests, `u` takes back the newest change and says which (`undo ┃3`), `x` stops the agent,
-  `esc` goes back or decides later.
+- These keys mean the same on every screen: `a` requests, `u` takes back the newest change and says which (`undo ┃3`), `x` stops the agent,
+  `esc` goes back or decides later. What the others do is on the last line of each screen.
 - At 80×24 the lower edge of the card says what holds for all tracks ("pan centre, not muted"). A track that differs says so in its notes.
 - Consolas has no `▁▂▃▅▆▇` and no `▙▟`. Where they don't show, print the ASCII signs: `s` on Setup switches.
 - In PowerShell, print `claude mcp add tapeh "--" tapeh mcp ...` with the quotes: a bare `--` can get lost there.
