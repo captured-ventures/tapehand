@@ -80,10 +80,21 @@ tapeh undo show.tapeh.json
 tapeh requests show.tapeh.json                                        # what an agent asked for that waits for you (see below)
 tapeh approve show.tapeh.json p1                                      # run it; or: tapeh reject show.tapeh.json p1
 tapeh plan show.tapeh.json '[{"op": "edit", "args": {"action": "keep_only", "start": "0:10", "end": "58:00"}}]' --json
-tapeh plan show.tapeh.json cuts.json --json                           # a file (relative to the project directory), or - for stdin
+tapeh plan show.tapeh.json cuts.json --json                           # the same from a file, or - for stdin
 tapeh render show.tapeh.json -o out/show.wav --format pcm24 --json
 tapeh schema set                                                     # JSON Schemas of an op's args and report
 tapeh op set show.tapeh.json --args '{"target": "mix/main/gain", "value": -1}'   # any op, raw JSON args
+tapeh op set show.tapeh.json --args gain.json                         # the same from a file, or - for stdin
+```
+
+The examples here are for Bash and similar shells (macOS, Linux, Git Bash). **JSON in quotes needs one of those:** Windows
+PowerShell and cmd change the quotes. There, give `plan` and `op --args` a file (its path is relative to the project
+directory), or in PowerShell pipe the JSON in. Use a file if it has letters like `é`: Windows PowerShell pipes them as `?`.
+
+```powershell
+'{"target": "mix/main/gain", "value": -1}' | tapeh op set show.tapeh.json --args -
+'[{"op": "edit", "args": {"action": "keep_only", "start": "0:10", "end": "58:00"}}]' | tapeh plan show.tapeh.json - --json
+'{"target": "mix/main/gain", "value": -1}' > gain.json; tapeh op set show.tapeh.json --args gain.json
 ```
 
 Other ops: `remove-track`, `track` (several track settings at once), `bus add|set|remove`,
@@ -347,7 +358,11 @@ relative to where Claude Code starts):
 ```sh
 claude mcp add tapeh -- tapeh mcp /path/to/show.tapeh.json
 claude mcp add -s project tapeh -- tapeh mcp show.tapeh.json   # writes .mcp.json for the repo
+claude mcp add tapeh -- tapeh mcp /path/to/show.tapeh.json --auto-mode   # with the approval gate, see below
 ```
+
+In PowerShell, write `"--"` with the quotes when a flag like `--auto-mode` follows. If `claude` is a script there, as after an
+npm install, PowerShell drops a bare `--`, and `claude` takes the flag for one of its own.
 
 or write `.mcp.json` yourself:
 
@@ -450,7 +465,8 @@ For `video-mix`, set the length before the run (`tapeh master --length`); otherw
 
 Then it lists the calls the gate queued. On a terminal it asks y/n for each and runs the approved
 ones through the same op code as the CLI, then verifies again; without a terminal (scripts, CI)
-they stay in `.tapeh/pending.json` and are listed with the command that runs them. `--yes`
+they stay as [requests](#mcp-server) and are listed with the `tapeh approve` command that runs each; it can be pasted into
+PowerShell, cmd and Bash. `--yes`
 turns the gate off. Exit code 0 when every check passes, 5 when one fails. `--json` prints the
 report (checks with their measurements, Claude's result with turns and cost, approvals, pending
 calls). Other flags: `--model`, `--max-cut-seconds`, `--max-cut-total-seconds`, `--claude-bin`

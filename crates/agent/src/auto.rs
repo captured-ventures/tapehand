@@ -442,7 +442,7 @@ pub fn run(opts: &AutoOptions) -> Result<Value, OpError> {
         match answer {
             None => {
                 d["decision"] = "left_pending".into();
-                say(&format!("  {} {desc}: left pending (run it with: tapeh op {} {} --args '{}')", item.id, item.op, project_file.display(), item.args));
+                say(&format!("  {} {desc}: left pending (run it with: {})", item.id, pending::command("approve", &project_file, Some(&item.id))));
             }
             Some(false) => {
                 d["decision"] = "declined".into();
@@ -572,10 +572,11 @@ pub fn human(report: &Value) -> String {
         for l in t.lines().take(12) { s.push_str(&format!("  | {l}\n")); }
     }
     if let Some(p) = report["pending"].as_array().filter(|p| !p.is_empty()) {
-        s.push_str(&format!("{} call{} still waiting for approval (.tapeh/pending.json):\n", p.len(), if p.len() == 1 { "" } else { "s" }));
+        s.push_str(&format!("{} request{} still waiting for approval (tapeh requests lists them; tapeh reject drops one):\n", p.len(), if p.len() == 1 { "" } else { "s" }));
         for i in p {
             s.push_str(&format!("  {} {} ({}): {}\n", i["id"].as_str().unwrap_or(""), i["op"].as_str().unwrap_or(""), i["kind"].as_str().unwrap_or(""), i["reason"].as_str().unwrap_or("")));
-            s.push_str(&format!("    tapeh op {} {} --args '{}'\n", i["op"].as_str().unwrap_or(""), report["project"].as_str().unwrap_or(""), i["args"]));
+            let project = Path::new(report["project"].as_str().unwrap_or(""));
+            s.push_str(&format!("    {}\n", pending::command("approve", project, i["id"].as_str())));
         }
     }
     s.push_str(&format!("log: {}", report["log_file"].as_str().unwrap_or("")));

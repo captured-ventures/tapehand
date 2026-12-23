@@ -303,6 +303,49 @@ fn render_does_not_replace_what_the_project_needs() {
     assert_eq!(files(), before);
 }
 
+/// Windows PowerShell and cmd change the quotes of JSON on the command line, so it can also come
+/// from a file or from stdin.
+#[test]
+fn op_and_plan_read_json_from_a_file_or_stdin() {
+    use std::io::Write;
+    let s = Scratch::new("json-arg");
+    s.wav("host.wav", 1, SampleFormat::F32, &sine(220.0, -12.0, 4800));
+    let p = s.project(r#"{"id": "host", "file": "audio/host.wav"}"#);
+    let p = p.to_str().unwrap();
+    let run = |args: &[&str], stdin: &[u8]| {
+        let mut c = Command::new(TAPEH).args(args).arg("--json").current_dir(s.root.join("cwd"))
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+        c.stdin.take().unwrap().write_all(stdin).unwrap();
+        c.wait_with_output().unwrap()
+    };
+    let gain = |v: f64| format!(r#"{{"target": "mix/main/gain", "value": {v}}}"#);
+    let now = || serde_json::from_str::<Value>(&std::fs::read_to_string(p).unwrap()).unwrap()["master"]["gain_db"].clone();
+    report(&run(&["op", "set", p, "--args", &gain(-1.0)], b""));
+    assert_eq!(now(), -1.0);
+    report(&run(&["op", "set", p, "--args", "-"], format!("{}\r\n", gain(-2.0)).as_bytes()));
+    assert_eq!(now(), -2.0);
+    // A file's path is relative to the project's folder. `>` in Windows PowerShell writes UTF-16.
+    std::fs::write(s.proj().join("set.json"), gain(-3.0)).unwrap();
+    report(&run(&["op", "set", p, "--args", "set.json"], b""));
+    assert_eq!(now(), -3.0);
+    let utf16: Vec<u8> = [0xff, 0xfe].into_iter().chain(gain(-4.0).encode_utf16().flat_map(u16::to_le_bytes)).collect();
+    std::fs::write(s.proj().join("set16.json"), utf16).unwrap();
+    report(&run(&["op", "set", p, "--args", "set16.json"], b""));
+    assert_eq!(now(), -4.0);
+    let steps = format!(r#"[{{"op": "set", "args": {}}}]"#, gain(-5.0));
+    std::fs::write(s.proj().join("steps.json"), &steps).unwrap();
+    for (ops, stdin) in [("steps.json", ""), ("-", steps.as_str()), (steps.as_str(), "")] { assert_eq!(report(&run(&["plan", p, ops], stdin.as_bytes()))["steps"].as_array().map(Vec::len), Some(1), "{ops}"); }
+
+    // What the shells make of inline JSON: the error says what to do instead.
+    for broken in ["{target: mix/main/gain, value: -1}", "'{target:"] {
+        expect_error(&run(&["op", "set", p, "--args", broken], b""), 2, "usage", "put the JSON in a file");
+    }
+    expect_error(&run(&["op", "set", p, "--args", "nope.json"], b""), 4, "io", "nope.json");
+    std::fs::write(s.proj().join("latin1.json"), b"{\"target\": \"\xe9\"}").unwrap();
+    expect_error(&run(&["op", "set", p, "--args", "latin1.json"], b""), 2, "usage", "not UTF-8");
+    assert_eq!(now(), -4.0);
+}
+
 // ---- Stage 3: timeline edits, automation, resampling on load ----
 
 /// Write `demo.tapeh.json` with these tracks and this timeline object.
