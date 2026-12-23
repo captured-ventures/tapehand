@@ -1,0 +1,40 @@
+ tapehand   interview.tapeh.json   14.0 s                                                   Claude Code connected, idle 
+ [1 Session]  2 Listen  3 Agent  4 Plugins  5 Setup                                             1 waiting for approval  
+ ┃1 ┃2 ┃3 done by the agent                                                                                 No problems 
+ Side A 16.0 s    ▆▆▄▆▆▄▁▅▆  ▃▄▄▂    ▁▁ ▂▅▅▅▃▄▃▃▄▄▄   ╱╱╱╱╱╱╱╱╱╱╱╱  ▂▁ ▃▄    ▁    ▂▃▁        ▁▂▂▂      ▂▄▅▄▃            
+               ▇▆██████████▇▇████▆▅▇▆██████████████▇▇▇╱╱╱╱╱╱╱╱╱╱╱╱▇▆█████▇▆▆▇█████████▅▇█████████▇▆▆▇▆▆█████▇▆▅         
+ as recorded                                          ┃1 cut 6.55–8.55 s: 2.0 s out                                     
+                                                                                                                        
+ Side B 14.0 s ▼0 s  1     2     3     4     5     6  ┃  7     8     9     10    11    12    13   14                    
+ the mix       ┬─────┬─────┬─────┬─────┬─────┬─────┬──╂──┬─────┬─────┬─────┬─────┬─────┬─────┬─────                     
+►host          ├host.wav ─────────────────────────────┃───────────────────────────────────────────┤                     
+                  ▅▅▂▅▅▂ ▄▄  ▁▃▂                      ┃    ▁▁                                                           
+                 ▃██████▅██▃▃████                     ┃ █▅▄██▃ ▁▃▅▅▄▄▅██▆▄                                              
+               ▁▂█████████████████▇▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁┃▃██████▇███████████▅▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁                     
+ guest         ├guest.wav ────────────────────────────┃───────────────────────────────────────────┤                     
+                                         ▃▄▄ ▁▁ ▁▂▂   ┃                                     ▁▃▂▁                        
+                                     ▅▅▄▆██████████▃  ┃                     ▄▄▄▄▄▅▇█▇ ▁▁   ▇████▂                       
+               ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁███████████████▆▁┃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁█████████▇███▆███████▁▁                     
+ music         ├music.wav ────────────────────────────┃───────────────────────────────────────────┤                     
+               ▃▁                   ▁                ▁┃▁                   ▂                                            
+               ██▄▅▄▄▅▅▄▄▅▄▄▅▅▄▄▅▄▄▅█▄▄▅▄▄▅▅▄▅▅▄▄▅▄▄▅█┃█▄▅▅▄▄▅▄▄▅▅▄▄▅▄▄▅▅▄▄█▄▄▅▄▄▅▅▄▄▅▄▄▅▅▄▄▅▄▄▅▅██                     
+ ┃2 6.3 dB down  └──────ducked─────┘ └────ducked────┘   └──────ducked─────┘ └───────ducked──────┘                       
+                                                                                                                        
+ ┌ track ─ kind ── level ── pan ──── mute ─ effects ─ loudness ──── true peak ──── notes ─────────────────────────────┐ 
+ │ host    voice   0.0 dB   centre   no     none      −13.7 LUFS     −6.0 dBTP                                        │ 
+ │ guest   voice   0.0 dB   centre   no     none      −14.7 LUFS     −6.9 dBTP                                        │ 
+ │ music   music   0.0 dB   centre   no     none      −22.7 LUFS    −12.7 dBTP     ┃2 ducks under host and guest      │ 
+ │ mix                                                −16.0 LUFS     −7.9 dBTP     ┃3 set to −16 LUFS                 │ 
+ │ target                                             −16 ±0.5   limit −1 dBTP     both fine                          │ 
+ └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘ 
+                                                                                                                        
+   loudness  −16.0 LUFS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┃───────────────  target −16 ±0.5  fine            
+   true peak  −7.9 dBTP  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━───────┃  limit −1 dBTP    fine            
+                                                                                                                        
+ ┃1   agent          Cut 6.55–8.55 s: 2.0 s of a long pause. 0.5 s is left.                                             
+ ┃2   agent          Music now ducks under host and guest, 6.3 dB down while someone speaks.                            
+ ┃3   agent          Set the mix to −16 LUFS, with peaks no higher than −1 dBTP.                                        
+ ▙▟ 4 waits for you  Render the whole mix to renders/final.wav. Held because it is a full render.  a to decide          
+                                                                                                                        
+ signs  ╱╱╱ cut  ╱ ╲ fade  └──┘ ducked  ├──┤ clip  [  ] selected  ▼ here  ┃ agent  │ you  ▙▟ waits                      
+ ←→ move  ↑↓ track  enter details  space listen  a requests  u undo ┃3  ? keys  q quit                                  

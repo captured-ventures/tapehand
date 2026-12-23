@@ -1,0 +1,24 @@
+ tapehand   interview.tapeh.json   14.0 s           Claude Code connected, idle 
+ 1 Session  2 Listen  [3 Agent]  4 Plugins  5 Setup               nothing waits 
+ ┃1 ┃2 done by the agent, numbered as on Session                1 check failed  
+                                                                                
+ ┌─ failed ───────────────────────────────────────────────────────────────────┐ 
+ │  Loudness −18.2 LUFS, target −16 ±0.5: too quiet by 2.2 LU.                │ 
+ │  next  Tell Claude Code: bring the mix to −16 LUFS.                        │ 
+ └────────────────────────────────────────────────────────────────────────────┘ 
+                                                                                
+     who    what changed                before                now               
+►┃1  agent  Cut 6.55–8.55 s:            pause 2.5 s         → pause 0.5 s       
+            2.0 s of a long pause.      mix 16.0 s            mix 14.0 s        
+ ┃2  agent  Music now ducks under       always at its level → 6.3 dB down while 
+            host and guest.                                   someone speaks    
+                                                                                
+ The other four checks.  tapehand never reads what the agent claims.            
+ ┌ check ────────────── measured ────── must be ───────────────── result ─────┐ 
+ │ true peak            −10.1 dBTP      −1 dBTP or lower          passed      │ 
+ │ long silences        none            none of 1.5 s or more     passed      │ 
+ │ host and guest       1.0 LU apart    3 LU apart or less        passed      │ 
+ │ music under voices   6.3 dB down     4 dB down or more         passed      │ 
+ └────────────────────────────────────────────────────────────────────────────┘ 
+                                                                                
+ ↑↓ change  enter details  a requests  u undo ┃2  ? keys  q quit                

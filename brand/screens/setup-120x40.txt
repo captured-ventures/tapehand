@@ -1,0 +1,40 @@
+ tapehand   interview.tapeh.json   14.0 s                                                   Claude Code connected, idle 
+ 1 Session  2 Listen  3 Agent  4 Plugins  [5 Setup]                                             1 waiting for approval  
+ 6 of 7 setup checks passed, 1 warning                                                                      tapeh 0.1.0 
+                                                                                                                        
+ ┌ agent ─────────────────────── state ──────── how to connect it ────────────────────────────────────────────────────┐ 
+ │ Claude Code                   connected      claude mcp add tapeh -- tapeh mcp interview.tapeh.json --auto-mode    │ 
+ │ another agent                 none           not tried; should take  tapeh mcp interview.tapeh.json --auto-mode    │ 
+ └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘ 
+                                                                                                                        
+ ┌ tapehand lets an agent ────── allowed ────── details ──────────────────────────────────────────────────────────────┐ 
+ │ change the project            yes            every change is recorded, and u undoes the newest one                 │ 
+ │ render a part, to check it    yes            up to 120 s, and less than 90 % of the mix                            │ 
+ │ render the whole mix          asks you       ▙▟ 4 waits for you now                                                │ 
+ │ cut a long piece              asks you       more than 30 s at once, or 120 s in one session                       │ 
+ │ use plugins                   no             other people's code. To allow it, add  --plugins  to the command      │ 
+ │ reach outside this folder     no             to allow a folder, add  --allow-paths  and its path                   │ 
+ └ an agent that may also use your shell isn't held by this ──────────────────────────────────────────────────────────┘ 
+                                                                                                                        
+ ┌ check ────────────────────────── result ── what was found ─────────────── if it fails ─────────────────────────────┐ 
+ │ project file can be read         passed    interview.tapeh.json           mend what the error names                │ 
+ │ audio files are there            passed    3, for host, guest and music   put the missing one back where it was    │ 
+ │ renders folder can be written    passed    renders/                       render to another folder                 │ 
+ │ sound can be played              passed    a sound output                 connect one, then check again            │ 
+ │ Claude Code is found             passed    new enough for Opus 5.6        install it; Opus 5.6 needs 2.1.354       │ 
+ │ plugin helper is next to tapeh   passed    tapeh-plugin-host              put it there, or set TAPEH_PLUGIN_HOST   │ 
+ │►every plugin can be loaded       warning   1 can't: OldReverb.vst3        4 Plugins says why, and what to do       │ 
+ └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘ 
+                                                                                                                        
+ update              none, as of today. This is 0.1.0. A newer one is named here, with how to get it.  v looks again    
+                     tapehand works without a network. It looks for an update only when you ask it to.                  
+                                                                                                                        
+ signs               ▙▟ ┃ ╱╱╱ ▁▃▅█  if one of these is missing, s shows plain ASCII                                     
+                                                                                                                        
+ warning             OldReverb.vst3 couldn't be loaded. No track needs it, so nothing stops you.                        
+                     It is for another kind of processor: it is 32-bit (x86), tapehand is 64-bit (x86_64).              
+                     Look for a 64-bit version of it, or take it out of the plugin folder.                              
+                                                                                                                        
+ ▙▟ 4 waits for you  Render the whole mix to renders/final.wav. Held because it is a full render.  a to decide          
+                                                                                                                        
+ ↑↓ check  enter details  c check again  a requests  u undo ┃3  ? keys  q quit                                          

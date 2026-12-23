@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 20 160 120" role="img" aria-label="tapehand">
+<!-- A cassette: a full pack and an empty one in its window, the opening for the tape head, and the tab broken out. -->
+<path fill="#f7ecd2" fill-rule="evenodd" d="M10 25H25v15h20v-15H150a10 10 0 0 1 10 10V125a10 10 0 0 1 -10 10H10a10 10 0 0 1 -10 -10V35a10 10 0 0 1 10 -10ZM27.5 48h105a7.5 7.5 0 0 1 7.5 7.5v40a7.5 7.5 0 0 1 -7.5 7.5h-105a7.5 7.5 0 0 1 -7.5 -7.5v-40a7.5 7.5 0 0 1 7.5 -7.5ZM54.63 97.7L117.94 87.34A12 12 0 1 0 107.51 83.98L67.78 90.49A22.5 22.5 0 1 0 54.63 97.7ZM44 75.5a7 7 0 1 0 14 0a7 7 0 1 0 -14 0ZM111.5 75.5a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0ZM46 127L54 113L106 113L114 127L108 127L102 118L58 118L52 127Z"/>
+</svg>

@@ -1,0 +1,24 @@
+ tapehand   interview.tapeh.json   14.0 s           Claude Code connected, idle 
+ 1 Session  [2 Listen]  3 Agent  4 Plugins  5 Setup     1 waiting for approval  
+ Playing side B, the mix, at 7.5 s                        t turn over to side A 
+                                                                                
+ Side A 16.0 s                                       ▼ the same moment, 9.5 s   
+ as recorded     ▆▆▆▅▁▆ ▃▄▃   ▁ ▅▅▄▄▃▄▄  ╱╱╱╱╱╱╱╱ ▃▁▃▄  ▁  ▁▃▁     ▂▂▂    ▃▅▃   
+               ▇▇██████▇███▆▇▆█████████▇▇╱╱╱╱╱╱╱╱▇████▇▇██████▇▇██████▇▆▇▇███▆▅ 
+                                       [──────────────────] 5.0 s, pause 2.5 s  
+                                         ┃1 cut 6.55–8.55 s: 2.0 s out          
+ Side B 14.0 s 0 s     2       4       6 ┃   ▼ 7.5 s   10      12     14        
+ the mix         ▆▆▆▅▁▆ ▃▄▃   ▁ ▅▅▄▄▃▄▄  ┃▃▁▃▄  ▁  ▁▃▁     ▂▂▂    ▃▅▃           
+ playing       ▇▇██████▇███▅▃▆█████████▇▆┃████▅▇██████▇▇██████▆▆▅▇███▆▅         
+                                       [──────────] 3.0 s, pause 0.5 s          
+                                                                                
+ ┌ track ─ heard ─ level now ───────────────────── limit −1 ─ true peak ──────┐ 
+ │►host    yes     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━───────┃    −6.0 dBTP      │ 
+ │ guest   yes     ───────────────────────────────────────┃    −6.9 dBTP      │ 
+ │ music   yes     ━━━━━━━━━━━━━━━━━━─────────────────────┃   −12.7 dBTP      │ 
+ │ mix             ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━─────────┃    −7.9 dBTP fine │ 
+ └──────────────── −40 ───── −30 ───── −20 ───── −10 ───── 0 dB ── overall ───┘ 
+                                                                                
+ [  ] repeats  6.0–9.0 s, across the cut.  r stop repeating  [ ] move its ends  
+ ▙▟ 4 waits for you  Render the whole mix to renders/final.wav.  a to decide    
+ space pause  ←→ move  ↑↓ track  o alone  a requests  u undo ┃3  ? keys  q quit 

@@ -1,0 +1,24 @@
+ tapehand   interview.tapeh.json   14.0 s           Claude Code connected, idle 
+ 1 Session  2 Listen  [3 Agent]  4 Plugins  5 Setup     1 waiting for approval  
+ ┃1 ┃2 ┃3 done by the agent, numbered as on Session        5 of 5 checks passed 
+                                                                                
+     who    what changed                before                now               
+ ┃1  agent  Cut 6.55–8.55 s:            pause 2.5 s         → pause 0.5 s       
+            2.0 s of a long pause.      mix 16.0 s            mix 14.0 s        
+ ┃2  agent  Music now ducks under       always at its level → 6.3 dB down while 
+            host and guest.                                   someone speaks    
+ ┃3  agent  Set the loudness target     no loudness target  → −16 LUFS          
+            and a limit for peaks.                            peaks ≤ −1 dBTP   
+                                                                                
+ ┌─ ▙▟ 4 waits for you ───────────────────────────────────────────────────────┐ 
+ │  Render the whole mix to renders/final.wav.                                │ 
+ │  Held because it is a full render. Nothing is written until you approve.   │ 
+ │                                                                            │ 
+ │  loudness   −16.0 LUFS  target −16 ±0.5  fine                              │ 
+ │  true peak   −7.9 dBTP  limit −1 dBTP    fine                              │ 
+ │                                                                            │ 
+ │  y approve   n reject   l listen first   esc decide later                  │ 
+ │  Approve: the file is written, then the checks run once more.              │ 
+ │  Reject: nothing is written; 1, 2 and 3 stay. Later: 4 keeps waiting.      │ 
+ └────────────────────────────────────────────────────────────────────────────┘ 
+ ↑↓ change  enter details  a requests  u undo ┃3  ? keys  q quit                

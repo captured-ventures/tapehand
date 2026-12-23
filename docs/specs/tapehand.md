@@ -432,6 +432,7 @@ For each proved property, record the statement, the file and line, the proof eff
 - **O7. Plugin hosting (G10): DECIDED 2026-12-22,** VST3, after the built-in effects; Windows and Linux (Stage 5e). Third-party plugins can't be guaranteed bit-identical across runs, so G1 holds only for projects without them, and the reports say when it doesn't apply. CLAP followed the same day (Stage 5f). macOS, asked for by the owner 2026-12-22, came as a change of its own (Stage 5g).
 - **O8. Callers (G7):** which video or motion tools come first, and whether they call the CLI, the MCP server or `tapeh auto`.
 - **O9. Video loudness target: DECIDED 2026-12-22.** −14 LUFS / −1 dBTP, because that is the level YouTube plays at. YouTube doesn't publish the number; engineers who measured it agree, and that it turns louder videos down and leaves quieter ones alone.
+- **O10. Look and tagline: DECIDED 2026-12-22** by the owner, after two rounds of directions. The tape is a cassette: side A as recorded, side B the mix, the broken-out tab is the user's approval, and numbered marks show what the agent did. Tagline: "Hand your agent the tape.", below it "Agentic audio mixing and editing". The rules are in [brand/README.md](../../brand/README.md).
 
 ## 11. Ground rules for the forking agent
 - Don't modify the upstream repo.

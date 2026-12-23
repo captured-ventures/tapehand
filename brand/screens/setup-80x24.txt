@@ -1,0 +1,24 @@
+ tapehand   interview.tapeh.json   14.0 s           Claude Code connected, idle 
+ 1 Session  2 Listen  3 Agent  4 Plugins  [5 Setup]     1 waiting for approval  
+ 6 of 7 setup checks passed, 1 warning                              tapeh 0.1.0 
+                                                                                
+ ┌ agent ───────── state ────── how ──────────────────────────────────────────┐ 
+ │ Claude Code     connected    tapeh mcp interview.tapeh.json --auto-mode    │ 
+ │ another agent   none         not tried yet; should take the same command   │ 
+ │ use of plugins  not allowed  to allow it, add --plugins to the command     │ 
+ └────────────────────────────────────────────────────────────────────────────┘ 
+                                                                                
+ ┌ check ────────────────────────── result ── if it fails ────────────────────┐ 
+ │ project file can be read         passed    mend what the error names       │ 
+ │ audio files are there            passed    put the missing one back        │ 
+ │ renders folder can be written    passed    render to another folder        │ 
+ │ sound can be played              passed    connect a sound output          │ 
+ │ Claude Code is found             passed    install 2.1.354 or later        │ 
+ │ plugin helper is next to tapeh   passed    put tapeh-plugin-host there     │ 
+ │►every plugin can be loaded       warning   4 Plugins says why              │ 
+ └────────────────────────────────────────────────────────────────────────────┘ 
+                                                                                
+ update   none, as of today. This is 0.1.0.  v looks again, over the network    
+ signs    ▙▟ ┃ ╱╱╱ ▁▃▅█  if one of these is missing, s shows plain ASCII        
+ warning  OldReverb.vst3 couldn't be loaded. No track needs it.  4 to see why   
+ ↑↓ check  enter details  c check again  a requests  u undo ┃3  ? keys  q quit  
