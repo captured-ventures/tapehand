@@ -63,10 +63,20 @@ run() {
   left=$(ls -A "$work/tmp" 2>/dev/null)
   [ -z "$left" ] || fail "left behind: $left"
 }
-# terminal SHELL OPTION COMMAND: in a new terminal, if there is such a shell here. The system's own files may print something first.
+# terminal SHELL OPTION COMMAND: in a new terminal, if there is such a shell here. The system's own files may print something
+# first, and on some machines, CI's among them, they set HOME again at login: there the line can't be tried with a made-up home.
 terminal() {
-  if command -v "$1" >/dev/null; then env -i HOME="$home" PATH=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin TERM=dumb "$@" 2>&1 | tail -n 1; else installed; fi
+  if ! command -v "$1" >/dev/null; then installed && return; fi
+  # shellcheck disable=SC2016
+  its_home=$(clean "$1" "$2" 'echo "$HOME"' | tail -n 1)
+  if [ "$its_home" = "$home" ]; then
+    clean "$@" | tail -n 1
+  else
+    echo "not tried in $1 $2: HOME is $its_home there" >&2
+    installed
+  fi
 }
+clean() { env -i HOME="$home" PATH=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin TERM=dumb "$@" 2>&1; }
 installed() { "$home/.local/bin/tapeh" 2>/dev/null; }
 untouched() { [ -z "$(ls -A "$home")" ] || fail "$1: changed the home folder: $(ls -A "$home")"; }
 
