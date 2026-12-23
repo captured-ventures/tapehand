@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-DRAFT, 2026-12-23. This page isn't published, tapehand.sh doesn't serve the scripts yet, and there is no release for them to install.
+DRAFT, 2026-12-23. This page isn't published, and there is no release for the scripts to install. site/README.md says how it gets
+published; that refuses as long as the first word of this comment is here.
 The scripts are in install/ at the top of the repository. They do what is said here: change both together.
 What they print is in installer-output.txt, with the same numbers 1 to 4.
 The page loads nothing: no fonts, pictures, styles or scripts from anywhere. It can be read and used without scripts.
@@ -188,7 +189,7 @@ button:hover, button.done { background: var(--ui-accent); color: var(--ground); 
 </ol>
 <p class="undo">Nothing else is installed. To undo it, delete what <b>3</b> copied and take out what <b>4</b> added.</p>
 <p><strong>The programs aren’t signed</strong> by a known publisher, so your system can’t tell you who made them. Windows may ask before the first start.</p>
-<!-- true only if the server sends both as text/plain: otherwise a browser saves them instead of showing them -->
+<!-- true because site/_headers makes them text/plain: otherwise a browser saves them instead of showing them -->
 <p><strong>You can read the script first.</strong> It is plain text. Open its address in your browser:</p>
 <dl class="each">
 <dt>macOS, Linux</dt>

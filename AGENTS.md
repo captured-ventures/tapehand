@@ -13,7 +13,7 @@ One operation is one function in `crates/ops`, with JSON in and out. The command
 project file is defined in `crates/project`, and measuring is in `crates/analysis`. README's "Adding an op" shows how to add one and lists the other crates.
 
 `install/` has the scripts that install a release, and their tests. What they print is in `brand/install/installer-output.txt`, and the page
-that offers them is next to it.
+that offers them is next to it. `site/` puts both online.
 
 ## Checking a change
 

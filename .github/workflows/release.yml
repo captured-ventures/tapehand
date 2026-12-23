@@ -254,7 +254,7 @@ jobs:
         shell: powershell
         run: |
           foreach ($kind in 'powershell', 'pwsh') {
-            & $kind -NoProfile -ExecutionPolicy Restricted -Command '$ErrorActionPreference = "Stop"; irm $env:TAPEH_INSTALL_FROM/install.ps1 | iex; tapeh --version'
+            & $kind -NoProfile -ExecutionPolicy Restricted -Command '$ErrorActionPreference = ''Stop''; irm $env:TAPEH_INSTALL_FROM/install.ps1 | iex; tapeh --version'
             if ($LASTEXITCODE) { throw "exit code $LASTEXITCODE" }
             $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
             if ((tapeh --version) -ne $env:EXPECTED) { throw 'a new window has no tapeh, or another one' }

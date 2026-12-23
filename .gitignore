@@ -1,5 +1,7 @@
 target/
 **/target/
+/site/public/
+/site/.wrangler/
 *.wav
 /out/
 crates/*/out/
