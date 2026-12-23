@@ -12,7 +12,6 @@ use std::path::{Component, Path};
 use tapehand_project::{is_valid_id, Clip, Mono, Project, Role, Track};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::{Ctx, Done, Effect, Kind, Op, OpError};
 
@@ -110,16 +109,15 @@ pub(crate) struct Attached {
 pub(crate) fn attach(ctx: &Ctx, file: &str, copy: bool) -> Result<Attached, OpError> {
     if file.trim().is_empty() { return Err(OpError::Usage("file: empty".into())); }
     let src = ctx.dir.join(file);
-    let bytes = std::fs::read(&src).map_err(|e| OpError::Io(format!("cannot read {}: {e}", src.display())))?;
-    let audio = tapehand_media::decode(&bytes).map_err(|e| OpError::Invalid(format!("{}: {e}", src.display())))?;
-    let sha256: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    let sha256 = crate::render::sha256_file(&src).map_err(|e| OpError::Io(format!("cannot read {}: {e}", src.display())))?;
+    let audio = tapehand_media::decode_file(&src).map_err(|e| OpError::Invalid(format!("{}: {e}", src.display())))?;
     let mut effects = Vec::new();
     let file = if copy {
         let name = src.file_name().ok_or_else(|| OpError::Usage(format!("{} is not a file path", src.display())))?.to_string_lossy().into_owned();
         let rel = format!("audio/{name}");
         let dest = ctx.dir.join("audio").join(&name);
-        match std::fs::read(&dest) {
-            Ok(have) if have == bytes => {} // already there
+        match crate::render::sha256_file(&dest) {
+            Ok(have) if have == sha256 => {} // already there
             Ok(_) => return Err(OpError::Invalid(format!("{rel} already exists in the project with different content"))),
             Err(_) => effects.push(Effect::CopyFile { from: src.clone(), to: dest }),
         }

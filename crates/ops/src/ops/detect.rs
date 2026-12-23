@@ -357,7 +357,7 @@ impl Op for Detect {
         let sources: Vec<Source> = sel
             .iter()
             .map(|&i| match a.signal {
-                SignalKind::Source => Ok(Source { l: loaded.sources[i].l.clone(), r: loaded.sources[i].r.clone() }),
+                SignalKind::Source => Ok(loaded.sources[i].clone()),
                 SignalKind::PostInsert => signals::post_insert(&loaded.plugins, &p.tracks[i], &loaded.sources[i]),
             })
             .collect::<Result<_, _>>()?;
@@ -367,7 +367,7 @@ impl Op for Detect {
         let master: Option<Source> = if use_master {
             let mx = crate::render::mix(ctx, p, None)?;
             if !mx.plugins.is_empty() && !notes.iter().any(|n| n == crate::plugins::RAN) { notes.push(crate::plugins::RAN.into()); }
-            Some(Source { l: mx.out.left, r: Some(mx.out.right) })
+            Some(Source::from_vecs(mx.out.left, Some(mx.out.right)))
         } else {
             None
         };

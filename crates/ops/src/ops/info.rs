@@ -125,13 +125,17 @@ impl Op for Info {
                 let mut lengths: Vec<(&str, u64)> = Vec::new(); // file, frames at 48 kHz
                 for f in t.files() {
                     let path = resolve(&ctx.dir, f);
-                    let read = std::fs::read(&path).map_err(|e| e.to_string())
-                        .and_then(|b| tapehand_media::decode(&b).map(|w| (crate::render::sha256_hex(&b), w)).map_err(|e| e.to_string()));
-                    let (hash, w) = match read {
-                        Ok(x) => x,
+                    let w = match tapehand_media::decode_file(&path) {
+                        Ok(w) => w,
                         Err(e) => { ti.error = Some(format!("{}: {e}", path.display())); break; }
                     };
-                    for h in t.recorded_hashes(f) { ti.changed_since_added = Some(ti.changed_since_added == Some(true) || *h != hash); }
+                    if t.recorded_hashes(f).next().is_some() {
+                        let hash = match crate::render::sha256_file(&path) {
+                            Ok(h) => h,
+                            Err(e) => { ti.error = Some(format!("{}: {e}", path.display())); break; }
+                        };
+                        for h in t.recorded_hashes(f) { ti.changed_since_added = Some(ti.changed_since_added == Some(true) || *h != hash); }
+                    }
                     if lengths.is_empty() {
                         ti.format = Some(w.format.into());
                         ti.source_rate = Some(w.sample_rate);

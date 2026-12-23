@@ -309,8 +309,16 @@ impl EditList {
         out.extend_from_slice(&x[pos..]);
 
         // Crossfades: overwrite [j − h, j + h), reading only from x. The
-        // regions are disjoint, so the order does not matter.
-        for jn in self.joins(len, crossfade) {
+        // regions are disjoint, so the order does not matter. Cache the trig
+        // table for the nominal half-width so many cuts don't recompute sin/cos.
+        let joins = self.joins(len, crossfade);
+        let nominal_h = crossfade / 2;
+        let cached: Vec<(f64, f64)> = if joins.iter().any(|j| j.half == nominal_h && nominal_h > 0) {
+            (0..2 * nominal_h).map(|i| equal_power_gains(i, nominal_h)).collect()
+        } else {
+            Vec::new()
+        };
+        for jn in joins {
             let h = jn.half;
             if h == 0 {
                 continue;
@@ -322,12 +330,58 @@ impl EditList {
             // b − h ≥ a; h ≤ run after ⇒ b + h ≤ len; h ≤ output run before
             // ⇒ j − h ≥ 0.
             for i in 0..2 * h {
-                let (g_out, g_in) = equal_power_gains(i, h);
+                let (g_out, g_in) = if h == nominal_h { cached[i] } else { equal_power_gains(i, h) };
                 let y = f64::from(x[a - h + i]) * g_out + f64::from(x[b - h + i]) * g_in;
                 out[j - h + i] = y as f32;
             }
         }
         out
+    }
+
+    /// Like [`EditList::apply`], but mutates `x` in place without allocating a second full buffer.
+    /// Produces bit-for-bit identical samples to [`EditList::apply`].
+    pub fn apply_in_place(&self, x: &mut Vec<f32>, crossfade: usize) {
+        if self.cuts.is_empty() { return; }
+        let len = x.len() as u64;
+        // Step 1: blend each join into its kept boundary slices [a - h..a) and [b..b + h).
+        // Because h <= min(cut_len, run_before/2, run_after/2), all written boundary slices are
+        // strictly outside every cut [a..b) and disjoint across joins, so the handles inside each
+        // cut remain untouched while every join reads them.
+        let joins = self.joins(len, crossfade);
+        let nominal_h = crossfade / 2;
+        let cached: Vec<(f64, f64)> = if joins.iter().any(|j| j.half == nominal_h && nominal_h > 0) {
+            (0..2 * nominal_h).map(|i| equal_power_gains(i, nominal_h)).collect()
+        } else {
+            Vec::new()
+        };
+        for jn in joins {
+            let h = jn.half;
+            if h == 0 { continue; }
+            let a = jn.cut.start as usize;
+            let b = jn.cut.end as usize;
+            for i in 0..h {
+                let (g_out, g_in) = if h == nominal_h { cached[i] } else { equal_power_gains(i, h) };
+                x[a - h + i] = (f64::from(x[a - h + i]) * g_out + f64::from(x[b - h + i]) * g_in) as f32;
+            }
+            for m in 0..h {
+                let (g_out, g_in) = if h == nominal_h { cached[h + m] } else { equal_power_gains(h + m, h) };
+                x[b + m] = (f64::from(x[a + m]) * g_out + f64::from(x[b + m]) * g_in) as f32;
+            }
+        }
+        // Step 2: compact kept runs leftward in place.
+        let mut dst = 0usize;
+        let mut pos = 0usize;
+        for c in &self.cuts {
+            if c.start >= len { break; }
+            let s = c.start as usize;
+            if dst != pos { x.copy_within(pos..s, dst); }
+            dst += s - pos;
+            pos = c.end.min(len) as usize;
+        }
+        let total = x.len();
+        if dst != pos { x.copy_within(pos..total, dst); }
+        dst += total - pos;
+        x.truncate(dst);
     }
 }
 
@@ -543,5 +597,29 @@ mod tests {
         let e = EditList::new(&[Cut::new(3, 5)]);
         assert_eq!(e.apply(&[], usize::MAX), Vec::<f32>::new());
         assert_eq!(e.joins(0, 480), vec![]);
+    }
+
+    #[test]
+    fn apply_in_place_is_bit_identical_to_apply() {
+        let x: Vec<f32> = (0..5000).map(|i| ((i as f64) * 0.137).sin() as f32).collect();
+        let cases = [
+            vec![Cut::new(1000, 2000)],
+            vec![Cut::new(0, 100), Cut::new(1000, 1050), Cut::new(1100, 1200), Cut::new(4800, 5500)],
+            vec![Cut::new(1000, 2000), Cut::new(2100, 3000), Cut::new(3301, 4000)],
+            vec![Cut::new(0, 5000)],
+            vec![Cut::new(6000, 7000)],
+        ];
+        for c in cases {
+            let e = EditList::new(&c);
+            for cf in [0, 1, 8, 480, 10_000] {
+                let want = e.apply(&x, cf);
+                let mut got = x.clone();
+                e.apply_in_place(&mut got, cf);
+                assert_eq!(got.len(), want.len());
+                for (i, (a, b)) in got.iter().zip(&want).enumerate() {
+                    assert_eq!(a.to_bits(), b.to_bits(), "cf={cf} i={i}");
+                }
+            }
+        }
     }
 }

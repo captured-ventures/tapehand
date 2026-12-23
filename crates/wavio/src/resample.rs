@@ -84,6 +84,49 @@ fn resampler_error(e: impl std::fmt::Display) -> WavError { WavError::InvalidInp
 /// bit-identity holds per machine and build, not across CPUs (the project's determinism contract
 /// is the same).
 pub fn resample(samples: &[f32], channels: u16, from: u32, to: u32) -> Result<Vec<f32>, WavError> {
+    let ch = validate_resample(samples, channels, from, to)?;
+    if from == to { return Ok(samples.to_vec()); }
+    let frames = samples.len() / ch;
+    let out_frames = resampled_len(frames, from, to);
+    if frames == 0 || out_frames == 0 { return Ok(vec![0.0; out_frames * ch]); }
+    let planes = resample_planes(samples, ch, from, to, frames, out_frames)?;
+    let mut out = vec![0.0f32; out_frames * ch];
+    if ch == 1 {
+        out.copy_from_slice(&planes[0]);
+    } else {
+        for (dst, (&l, &r)) in out.chunks_exact_mut(2).zip(planes[0].iter().zip(&planes[1])) {
+            dst[0] = l;
+            dst[1] = r;
+        }
+    }
+    Ok(out)
+}
+
+/// Resample interleaved audio directly into planar channels (`1` or `2` `Vec<f32>`s).
+///
+/// When `from == to`, mono moves `samples` with zero copies and stereo deinterleaves in one pass.
+/// Otherwise each channel streams through `rubato` in fixed chunks (avoiding whole-file `f64`
+/// buffers) and produces bit-identical output to [`resample()`].
+pub fn resample_to_planar(samples: Vec<f32>, channels: u16, from: u32, to: u32) -> Result<Vec<Vec<f32>>, WavError> {
+    let ch = validate_resample(&samples, channels, from, to)?;
+    if from == to {
+        if ch == 1 { return Ok(vec![samples]); }
+        let frames = samples.len() / 2;
+        let mut l = Vec::with_capacity(frames);
+        let mut r = Vec::with_capacity(frames);
+        for f in samples.chunks_exact(2) {
+            l.push(f[0]);
+            r.push(f[1]);
+        }
+        return Ok(vec![l, r]);
+    }
+    let frames = samples.len() / ch;
+    let out_frames = resampled_len(frames, from, to);
+    if frames == 0 || out_frames == 0 { return Ok(vec![vec![0.0; out_frames]; ch]); }
+    resample_planes(&samples, ch, from, to, frames, out_frames)
+}
+
+fn validate_resample(samples: &[f32], channels: u16, from: u32, to: u32) -> Result<usize, WavError> {
     if !(1..=2).contains(&channels) {
         return Err(WavError::InvalidInput(format!("{channels} channels (only mono and stereo)")));
     }
@@ -96,21 +139,40 @@ pub fn resample(samples: &[f32], channels: u16, from: u32, to: u32) -> Result<Ve
     if let Some(k) = samples.iter().position(|x| !x.is_finite()) {
         return Err(WavError::InvalidInput(format!("non-finite sample at frame {}", k / ch)));
     }
-    if from == to { return Ok(samples.to_vec()); }
-    let frames = samples.len() / ch;
-    let out_frames = resampled_len(frames, from, to);
-    if frames == 0 || out_frames == 0 { return Ok(vec![0.0; out_frames * ch]); }
-    let mut out = vec![0.0f32; out_frames * ch];
-    for c in 0..ch {
-        let x: Vec<f64> = samples.iter().skip(c).step_by(ch).map(|&v| v as f64).collect();
-        let y = resample_channel(&x, from, to, out_frames)?;
-        for (o, v) in out.iter_mut().skip(c).step_by(ch).zip(y) { *o = v as f32; }
-    }
+    Ok(ch)
+}
+
+fn resample_planes(samples: &[f32], ch: usize, from: u32, to: u32, frames: usize, out_frames: usize) -> Result<Vec<Vec<f32>>, WavError> {
+    let planes: Vec<Vec<f32>> = if ch == 1 {
+        let mut r = make_resampler(from, to)?;
+        vec![resample_channel(samples, 1, 0, frames, from, to, out_frames, &mut r)?]
+    } else if frames >= 65_536 {
+        // Resample independent stereo channels in parallel for longer files.
+        let (l, r) = std::thread::scope(|s| {
+            let hl = s.spawn(|| {
+                let mut res = make_resampler(from, to)?;
+                resample_channel(samples, 2, 0, frames, from, to, out_frames, &mut res)
+            });
+            let hr = s.spawn(|| {
+                let mut res = make_resampler(from, to)?;
+                resample_channel(samples, 2, 1, frames, from, to, out_frames, &mut res)
+            });
+            (hl.join().expect("resampler thread"), hr.join().expect("resampler thread"))
+        });
+        vec![l?, r?]
+    } else {
+        let mut res = make_resampler(from, to)?;
+        let l = resample_channel(samples, 2, 0, frames, from, to, out_frames, &mut res)?;
+        res.reset();
+        let r = resample_channel(samples, 2, 1, frames, from, to, out_frames, &mut res)?;
+        vec![l, r]
+    };
     // finite input near f32::MAX can overshoot past it (sinc ringing)
-    if let Some(k) = out.iter().position(|x| !x.is_finite()) {
-        return Err(WavError::InvalidInput(format!("resampled sample at frame {} is not finite (input level near the f32 limit)", k / ch)));
+    let bad = planes.iter().filter_map(|p| p.iter().position(|x| !x.is_finite())).min();
+    if let Some(frame) = bad {
+        return Err(WavError::InvalidInput(format!("resampled sample at frame {frame} is not finite (input level near the f32 limit)")));
     }
-    Ok(out)
+    Ok(planes)
 }
 
 /// The sinc parameters used for `from -> to` (see the module docs).
@@ -122,12 +184,21 @@ pub(crate) fn sinc_parameters(from: u32, to: u32) -> SincInterpolationParameters
         .interpolation(SincInterpolationType::Cubic)
 }
 
+fn make_resampler(from: u32, to: u32) -> Result<Async<f64>, WavError> {
+    let params = sinc_parameters(from, to);
+    Async::<f64>::new_sinc(to as f64 / from as f64, 1.0, &params, CHUNK, 1, FixedAsync::Input).map_err(resampler_error)
+}
+
 fn gcd(mut a: u64, mut b: u64) -> u64 {
     while b != 0 { (a, b) = (b, a % b); }
     a
 }
 
-/// One channel, `x.len() > 0` frames, to exactly `out_frames` frames, time-aligned.
+/// One channel, `frames > 0` frames, to exactly `out_frames` frames, time-aligned.
+///
+/// Streams input in fixed [`CHUNK`]-frame slices instead of allocating whole-file `f64` input,
+/// padded, and output vectors. Every call into `rubato` receives the exact same `f64` slice and
+/// `partial_len` as a contiguous padded buffer, so output is bit-for-bit identical.
 ///
 /// Delay: in rubato 5.1.1's sinc resampler, output frame `j` (counting every frame it produces,
 /// from the first call after a reset) is the input at source frame
@@ -139,7 +210,16 @@ fn gcd(mut a: u64, mut b: u64) -> u64 {
 /// `(L/2 + k)·p/q - 1`, a whole number of output frames, which is dropped from the front. What is
 /// left is `1/OVERSAMPLING` of a source frame early (0.004 frames), a rubato table-indexing
 /// detail; the tests pin all of this with impulses and sine phase at several rates.
-fn resample_channel(x: &[f64], from: u32, to: u32, out_frames: usize) -> Result<Vec<f64>, WavError> {
+fn resample_channel(
+    samples: &[f32],
+    ch: usize,
+    c: usize,
+    frames: usize,
+    from: u32,
+    to: u32,
+    out_frames: usize,
+    r: &mut Async<f64>,
+) -> Result<Vec<f32>, WavError> {
     let params = sinc_parameters(from, to);
     let half = params.sinc_len.next_multiple_of(8) / 2;
     let g = gcd(from as u64, to as u64);
@@ -147,26 +227,56 @@ fn resample_channel(x: &[f64], from: u32, to: u32, out_frames: usize) -> Result<
     let k = (q - half % q) % q;
     let skip = ((half + k) / q * p).checked_sub(1).ok_or_else(|| resampler_error("zero delay"))?;
     let total = skip + out_frames;
+    let padded_len = k + frames;
 
-    let mut r = Async::<f64>::new_sinc(to as f64 / from as f64, 1.0, &params, CHUNK, 1, FixedAsync::Input).map_err(resampler_error)?;
-    let mut padded = vec![0.0f64; k];
-    padded.extend_from_slice(x);
-    let input = InterleavedSlice::new(&padded[..], 1, padded.len()).map_err(resampler_error)?;
-    let mut y = vec![0.0f64; total + r.output_frames_max()];
-    let y_len = y.len();
-    let mut output = InterleavedSlice::new_mut(&mut y[..], 1, y_len).map_err(resampler_error)?;
+    let mut in_chunk = vec![0.0f64; CHUNK];
+    let mut out_chunk = vec![0.0f64; r.output_frames_max()];
+    let out_cap = out_chunk.len();
+    let mut out = vec![0.0f32; out_frames];
+
     let (mut in_pos, mut out_pos) = (0usize, 0usize);
     // after the input runs out, zeros are fed (partial_len 0) to flush the filter's tail
     while out_pos < total {
-        let mut ix = Indexing::new().input_offset(in_pos).output_offset(out_pos);
-        let left = padded.len() - in_pos;
-        if left < r.input_frames_next() { ix = ix.partial_len(left); }
+        let need = r.input_frames_next();
+        if in_chunk.len() < need { in_chunk.resize(need, 0.0); }
+        let left = padded_len - in_pos;
+        let take = left.min(need);
+        if in_pos >= k {
+            let base = (in_pos - k) * ch + c;
+            if ch == 1 {
+                for (dst, &s) in in_chunk[..take].iter_mut().zip(&samples[base..base + take]) {
+                    *dst = f64::from(s);
+                }
+            } else {
+                for i in 0..take {
+                    in_chunk[i] = f64::from(samples[base + i * ch]);
+                }
+            }
+        } else {
+            let zeros = (k - in_pos).min(take);
+            in_chunk[..zeros].fill(0.0);
+            for i in zeros..take {
+                in_chunk[i] = f64::from(samples[(in_pos + i - k) * ch + c]);
+            }
+        }
+        if take < need { in_chunk[take..need].fill(0.0); }
+
+        let mut ix = Indexing::new();
+        if left < need { ix = ix.partial_len(left); }
+        let input = InterleavedSlice::new(&in_chunk[..need], 1, need).map_err(resampler_error)?;
+        let mut output = InterleavedSlice::new_mut(&mut out_chunk[..], 1, out_cap).map_err(resampler_error)?;
         let (n_in, n_out) = r.process_into_buffer(&input, &mut output, Some(&ix)).map_err(resampler_error)?;
         if n_out == 0 { return Err(resampler_error("no output")); }
-        in_pos = (in_pos + n_in).min(padded.len());
+        let keep_start = skip.saturating_sub(out_pos);
+        let keep_end = n_out.min(total - out_pos);
+        if keep_start < keep_end {
+            let dst_base = out_pos + keep_start - skip;
+            for (dst, &v) in out[dst_base..dst_base + (keep_end - keep_start)].iter_mut().zip(&out_chunk[keep_start..keep_end]) {
+                *dst = v as f32;
+            }
+        }
+        in_pos = (in_pos + n_in).min(padded_len);
         out_pos += n_out;
     }
-    y.truncate(total);
-    y.drain(..skip);
-    Ok(y)
+    Ok(out)
 }

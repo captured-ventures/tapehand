@@ -37,14 +37,16 @@
 //! gain and reports the full program's loudness.
 
 use std::collections::{BTreeSet, HashMap};
+use std::io::{self, BufWriter, Read, Write};
 use std::path::Path;
+use std::sync::Arc;
 
 use tapehand_analysis::Signal;
 use tapehand_engine::tapehand_core::db_to_gain;
 use tapehand_engine::offline::{BufferSource, Rendered, Renderer};
 use tapehand_engine::{BusId, ChannelId, Command, InputMode, SendTap};
 use tapehand_project::{resolve, Clip, Mono, Project, Tap, Track, MAX_CLIP_END};
-use tapehand_timeline::clips::{mix_into, Loop, Placed};
+use tapehand_timeline::clips::{Loop, Placed};
 use tapehand_timeline::{ms_to_samples, Cut, EditList};
 use tapehand_media::MediaError;
 use tapehand_wavio::{SampleFormat, WavSpec};
@@ -256,13 +258,56 @@ pub(crate) fn wav_err(what: &str, path: &Path, e: impl Into<MediaError>) -> OpEr
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String { Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect() }
 
+/// Stream-hash a file in 64 KiB chunks without loading it into memory.
+pub(crate) fn sha256_file(path: &Path) -> io::Result<String> {
+    let mut f = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 { break; }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// A writer that feeds every byte to SHA-256 and optionally forwards to an inner writer.
+struct HashingWriter<W> {
+    hasher: Sha256,
+    inner: Option<W>,
+}
+
+impl<W: Write> HashingWriter<W> {
+    fn new(inner: Option<W>) -> Self { Self { hasher: Sha256::new(), inner } }
+    fn finish(mut self) -> io::Result<String> {
+        if let Some(w) = &mut self.inner { w.flush()?; }
+        Ok(self.hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    }
+}
+
+impl<W: Write> Write for HashingWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.hasher.update(buf);
+        if let Some(w) = &mut self.inner { w.write_all(buf)?; }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        if let Some(w) = &mut self.inner { w.flush()?; }
+        Ok(())
+    }
+}
+
 /// A track as the engine plays it: 48 kHz, edited (output time). `r` is None for a mono file.
+/// Shared via `Arc<[f32]>` so loudness passes and detection reuse buffers with zero copies.
+#[derive(Clone)]
 pub(crate) struct Source {
-    pub l: Vec<f32>,
-    pub r: Option<Vec<f32>>,
+    pub l: Arc<[f32]>,
+    pub r: Option<Arc<[f32]>>,
 }
 
 impl Source {
+    pub fn empty() -> Self { Self { l: Arc::from([]), r: None } }
+    pub fn from_vecs(l: Vec<f32>, r: Option<Vec<f32>>) -> Self { Self { l: Arc::from(l), r: r.map(Arc::from) } }
     pub fn signal(&self) -> Signal<'_> {
         match &self.r {
             None => Signal::mono(&self.l),
@@ -270,10 +315,7 @@ impl Source {
         }
     }
     fn buffer(&self) -> Result<BufferSource, tapehand_engine::offline::RenderError> {
-        match &self.r {
-            None => Ok(BufferSource::mono(self.l.clone())),
-            Some(r) => BufferSource::stereo(self.l.clone(), r.clone()),
-        }
+        BufferSource::from_planes(Arc::clone(&self.l), self.r.as_ref().map(Arc::clone))
     }
     pub fn frames(&self) -> usize { self.l.len() }
 }
@@ -360,16 +402,17 @@ pub(crate) struct Decoded {
 /// Read and resample one file. `hash`: also its SHA-256.
 pub(crate) fn decode(dir: &Path, what: &str, file: &str, hash: bool) -> Result<Decoded, OpError> {
     let path = resolve(dir, file);
-    let bytes = std::fs::read(&path).map_err(|e| OpError::Io(format!("{what} {}: {e}", path.display())))?;
-    let sha256 = hash.then(|| sha256_hex(&bytes));
-    let raw = tapehand_media::decode(&bytes).map_err(|e| wav_err(what, &path, e))?;
+    let sha256 = if hash {
+        Some(sha256_file(&path).map_err(|e| OpError::Io(format!("{what} {}: {e}", path.display())))?)
+    } else {
+        None
+    };
+    let raw = tapehand_media::decode_file(&path).map_err(|e| wav_err(what, &path, e))?;
     let (source_rate, source_frames) = (raw.sample_rate, raw.frames() as u64);
-    // Any other rate is resampled to 48 kHz here (a 48 kHz file passes through untouched).
-    let samples = tapehand_wavio::resample(&raw.samples, raw.channels, source_rate, tapehand_wavio::SAMPLE_RATE)
+    // Any other rate is resampled directly into planar 48 kHz channels (48 kHz passes through untouched).
+    let planes = tapehand_wavio::resample_to_planar(raw.samples, raw.channels, source_rate, tapehand_wavio::SAMPLE_RATE)
         .map_err(|e| wav_err(what, &path, e))?;
-    let a = tapehand_media::Audio { samples, ..raw };
-    let planes = if a.channels == 1 { vec![a.samples] } else { vec![a.channel(0), a.channel(1)] };
-    Ok(Decoded { source_rate, source_frames, planes, notes: a.notes, sha256 })
+    Ok(Decoded { source_rate, source_frames, planes, notes: raw.notes, sha256 })
 }
 
 /// Read, resample, lay out (clips) and edit one track. Adds what is worth knowing to `notes`.
@@ -386,27 +429,37 @@ fn load_track(dir: &Path, project: &Project, edits: &EditList, crossfade: usize,
     }
     let first = &files[t.files()[0]];
     let (source_rate, source_frames) = (first.source_rate, first.source_frames);
-    let planes = if t.clips.is_empty() {
+    let mut planes = if t.clips.is_empty() {
         files.remove(t.file.as_str()).expect("the track's file was read").planes
     } else {
         let width = files.values().map(|d| d.planes.len()).max().unwrap_or(1);
-        let mut out = vec![Vec::new(); width];
         let end = program_end(project, edits);
+        // Resolve every clip first so we can pre-size the track buffers once and stream-mix directly.
+        let mut resolved = Vec::with_capacity(t.clips.len());
+        let mut max_end = 0usize;
         for c in &t.clips {
             let file = c.file.as_deref().unwrap_or(&t.file);
-            let d = &files[file];
-            let n = d.planes[0].len() as u64;
+            let n = files[file].planes[0].len() as u64;
             let placed = place(c, n, end).map_err(|m| OpError::Invalid(format!("{what} clip {:?}: {m}", c.id)))?;
+            max_end = max_end.max(placed.end() as usize);
+            resolved.push((c, file, n, placed));
+        }
+        let mut out: Vec<Vec<f32>> = (0..width).map(|_| vec![0.0f32; max_end]).collect();
+        for (c, file, n, placed) in resolved {
+            let d = &files[file];
             let x: Vec<&[f32]> = d.planes.iter().map(Vec::as_slice).collect();
-            mix_into(&mut out, &placed.render(&x), c.start as usize);
+            placed.mix_into(&x, &mut out);
             let (rep, note) = clip_report(&c.id, file, &placed, n);
             clips.push(rep);
             notes.extend(note.map(|m| format!("track {:?}, {m}", t.id)));
         }
         out
     };
+    drop(files);
     // Edits come first, on the 48 kHz source, before any DSP (spec §6.2).
-    let mut planes: Vec<Vec<f32>> = if edits.is_empty() { planes } else { planes.iter().map(|p| edits.apply(p, crossfade)).collect() };
+    if !edits.is_empty() {
+        for p in &mut planes { edits.apply_in_place(p, crossfade); }
+    }
     if let Some(n) = project.timeline.length.map(|n| n as usize) {
         let over = planes[0].len().saturating_sub(n);
         if over > 0 {
@@ -417,7 +470,7 @@ fn load_track(dir: &Path, project: &Project, edits: &EditList, crossfade: usize,
     let r = (planes.len() > 1).then(|| planes.pop()).flatten();
     let l = planes.pop().unwrap_or_default();
     if !changed.is_empty() { notes.push(format!("track {:?}: {} changed since it was added (sha256 differs)", t.id, changed.join(", "))); }
-    let src = Source { l, r };
+    let src = Source::from_vecs(l, r);
     let report = TrackReport {
         id: t.id.clone(),
         source_rate,
@@ -437,7 +490,7 @@ pub(crate) fn load(ctx: &Ctx, project: &Project, want: impl Fn(&Track) -> bool) 
     let mut loaded = Loaded { sources: Vec::new(), tracks: Vec::new(), notes: Vec::new(), edits, crossfade, tail: 0, plugins: Session::new(ctx) };
     for t in &project.tracks {
         if !want(t) {
-            loaded.sources.push(Source { l: Vec::new(), r: None });
+            loaded.sources.push(Source::empty());
             continue;
         }
         let (src, rep) = load_track(&ctx.dir, project, &loaded.edits, crossfade, t, &mut loaded.notes)?;
@@ -689,10 +742,16 @@ pub(crate) fn mix(ctx: &Ctx, project: &Project, bus: Option<&str>) -> Result<Mix
                     rep.note = Some("nothing above the -70 LUFS gate to measure: rendered without loudness normalization".into());
                     // pass 1 is the render, unless the project's own limiter must be on
                     rep.renders = if user_limiter.is_some() { 2 } else { 1 };
-                    let p = if user_limiter.is_some() { pass(project, &loaded, None, 0.0, user_limiter)? } else { p1 };
+                    let p = if user_limiter.is_some() {
+                        drop(p1);
+                        pass(project, &loaded, None, 0.0, user_limiter)?
+                    } else {
+                        p1
+                    };
                     (p, user_limiter)
                 }
                 Some(i1) => {
+                    drop(p1);
                     let want = user_limiter.map_or(l.true_peak_dbtp, |c| c.min(l.true_peak_dbtp));
                     let ceiling = want.clamp(tapehand_engine::loudness::LIM_CEILING_MIN_DBTP as f64, tapehand_engine::loudness::LIM_CEILING_MAX_DBTP as f64);
                     let mut why = Vec::new();
@@ -709,6 +768,7 @@ pub(crate) fn mix(ctx: &Ctx, project: &Project, bus: Option<&str>) -> Result<Mix
                     if let Some(i2) = i2.filter(|v| (l.target_lufs - v).abs() > CORRECTION_LU) {
                         let g = clamp(gain + (l.target_lufs - i2));
                         if g != gain {
+                            drop(p);
                             gain = g;
                             p = pass(project, &loaded, None, gain, Some(ceiling))?;
                             rep.renders = 3;
@@ -774,38 +834,46 @@ pub fn render(ctx: &Ctx, project: &Project, output: &str, format: SampleFormat, 
     let mut mx = mix(ctx, project, bus)?;
     let program = mx.out.frames() as u64;
     let spec = WavSpec { channels: 2, sample_rate: tapehand_wavio::SAMPLE_RATE, format };
-    let full = tapehand_wavio::encode(&spec, &mx.out.interleaved()).map_err(|e| wav_err("encoding", output, e))?;
-    // Measure what the file holds (after quantization), read back through the decoder.
-    let written = tapehand_wavio::decode(&full).map_err(|e| OpError::Invalid(format!("internal: re-reading the output failed: {e}")))?;
+    // Validate size and quantize in place to the exact values the file holds, avoiding
+    // interleave -> encode -> decode -> deinterleave copies (~5x lower peak memory).
+    tapehand_wavio::check_wav_size(&spec, mx.out.frames()).map_err(|e| wav_err("encoding", output, e))?;
+    tapehand_wavio::quantize_planar_in_place(format, &mut mx.out.left, &mut mx.out.right).map_err(|e| wav_err("encoding", output, e))?;
     if let Some(rep) = mx.loudness.as_mut() {
-        let (l, r) = (written.channel(0), written.channel(1));
-        rep.finish(Signal::stereo(&l, &r));
+        rep.finish(Signal::stereo(&mx.out.left, &mx.out.right));
     }
-    let (bytes, samples, range) = match range {
-        None => (full, written.samples, None),
+    let (start, end, range) = match range {
+        None => (0usize, mx.out.frames(), None),
         Some((s, e)) => {
             if s >= program { return Err(OpError::Invalid(format!("range: start {s} is at or past the end of the render ({program} frames)"))); }
             let e = e.min(program);
-            let part = &written.samples[2 * s as usize..2 * e as usize];
-            let bytes = tapehand_wavio::encode(&spec, part).map_err(|er| wav_err("encoding", output, er))?;
-            (bytes, part.to_vec(), Some([s, e]))
+            (s as usize, e as usize, Some([s, e]))
         }
     };
-    let mut peak = [0.0f32; 2];
-    for f in samples.as_chunks::<2>().0 {
-        peak[0] = peak[0].max(f[0].abs());
-        peak[1] = peak[1].max(f[1].abs());
-    }
-    let sha256 = sha256_hex(&bytes);
-    if !ctx.dry_run {
+    let (out_l, out_r) = (&mx.out.left[start..end], &mx.out.right[start..end]);
+    let peak = [
+        out_l.iter().fold(0.0f32, |m, &v| m.max(v.abs())),
+        out_r.iter().fold(0.0f32, |m, &v| m.max(v.abs())),
+    ];
+    let sha256 = if ctx.dry_run {
+        let mut sink = HashingWriter::<io::Sink>::new(None);
+        tapehand_wavio::write_planar(&mut sink, &spec, out_l, out_r).map_err(|e| wav_err("encoding", output, e))?;
+        sink.finish().map_err(|e| OpError::Io(format!("cannot write {}: {e}", output.display())))?
+    } else {
         create_output_dir(ctx, output_arg, output)?;
-        crate::write_atomic(output, &bytes)?;
-    }
+        let mut hash = String::new();
+        crate::write_atomic_with(output, |file| {
+            let mut sink = HashingWriter::new(Some(BufWriter::with_capacity(64 * 1024, file)));
+            tapehand_wavio::write_planar(&mut sink, &spec, out_l, out_r).map_err(|e| wav_err("encoding", output, e))?;
+            hash = sink.finish().map_err(|e| OpError::Io(format!("cannot write {}: {e}", output.display())))?;
+            Ok(())
+        })?;
+        hash
+    };
 
     Ok(RenderReport {
         output: output.display().to_string(),
         dry_run: ctx.dry_run,
-        frames: (samples.len() / 2) as u64,
+        frames: (end - start) as u64,
         sample_rate: spec.sample_rate,
         channels: spec.channels,
         format: format.name(),

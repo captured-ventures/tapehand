@@ -178,22 +178,19 @@ impl Placed {
             }
         };
         if let (Some(l), Some(s)) = (&self.looped, self.seams(file_len)) {
-            let gains = seam_gains(x, l, &s);
+            let seams = precompute_seams(x, l, &s);
             let (ls, le) = (l.start as usize, l.end as usize);
             let (a, period) = (s.before as usize, s.period as usize);
             let first = le - from;
+            let _ = ls;
             // Only seams inside the clip: where it ends just before one, it ends on the loop's
             // own last samples.
             for q in 0..s.count as usize {
                 let j = first + q * period;
-                for (i, (g_out, g_in)) in gains.iter().enumerate() {
-                    let at = j - a + i;
-                    if at >= n {
-                        break;
-                    }
-                    for (o, p) in out.iter_mut().zip(x) {
-                        o[at] = (f64::from(p[le - a + i]) * g_out + f64::from(p[ls - a + i]) * g_in) as f32;
-                    }
+                let start = j - a;
+                let take = seams[0].len().min(n.saturating_sub(start));
+                for (o, seam) in out.iter_mut().zip(&seams) {
+                    o[start..start + take].copy_from_slice(&seam[..take]);
                 }
             }
         }
@@ -213,6 +210,118 @@ impl Placed {
         }
         out
     }
+
+    /// Render and add this clip directly into `track` at `self.start`, without allocating a
+    /// temporary buffer for the whole clip. Produces bit-for-bit identical samples to
+    /// `mix_into(track, &self.render(x), self.start as usize)`.
+    pub fn mix_into(&self, x: &[&[f32]], track: &mut [Vec<f32>]) {
+        let file_len = x.iter().map(|p| p.len()).min().unwrap_or(0) as u64;
+        if self.problem(file_len).is_some() || x.is_empty() { return; }
+        let n = self.len() as usize;
+        let start = self.start as usize;
+        let end = start + n;
+        let from = self.from as usize;
+        let (fi, fo) = (self.fade_in as usize, self.fade_out as usize);
+        let gain = self.gain;
+        let fade_out_start = n - fo;
+        let seams = match (&self.looped, self.seams(file_len)) {
+            (Some(l), Some(s)) if s.count > 0 && s.before + s.after > 0 => Some((l, s, precompute_seams(x, l, &s))),
+            _ => None,
+        };
+        // Fast blockwise helper: write a slice of raw clip samples at clip offset `off`, applying
+        // gain and any overlapping fade_in / fade_out with identical intermediate f32 rounding.
+        let add_slice = |dst: &mut [f32], src: &[f32], off: usize| {
+            let len = src.len();
+            let touches_fade = off < fi || off + len > fade_out_start;
+            if gain == 1.0 && !touches_fade {
+                for (o, &v) in dst[start + off..start + off + len].iter_mut().zip(src) { *o += v; }
+            } else if !touches_fade {
+                for (o, &v) in dst[start + off..start + off + len].iter_mut().zip(src) {
+                    *o += (f64::from(v) * gain) as f32;
+                }
+            } else {
+                for (k, &raw) in src.iter().enumerate() {
+                    let pos = off + k;
+                    let mut v = if gain != 1.0 { (f64::from(raw) * gain) as f32 } else { raw };
+                    if pos < fi { v = (f64::from(v) * ramp(pos, fi).sin()) as f32; }
+                    if pos >= fade_out_start { v = (f64::from(v) * ramp(pos - fade_out_start, fo).cos()) as f32; }
+                    dst[start + pos] += v;
+                }
+            }
+        };
+
+        for (ti, t) in track.iter_mut().enumerate() {
+            let ci = if ti < x.len() { ti } else { 0 };
+            let p = x[ci];
+            if t.len() < end { t.resize(end, 0.0); }
+            match (&self.looped, &seams) {
+                (None, _) => add_slice(t, &p[from..self.to as usize], 0),
+                (Some(l), None) => {
+                    let (ls, le) = (l.start as usize, l.end as usize);
+                    let first_end = le.min(from.saturating_add(n));
+                    let first_len = first_end - from;
+                    add_slice(t, &p[from..first_end], 0);
+                    let mut off = first_len;
+                    while off < n {
+                        let take = (n - off).min(le - ls);
+                        add_slice(t, &p[ls..ls + take], off);
+                        off += take;
+                    }
+                }
+                (Some(l), Some((_, s, seam_planes))) => {
+                    let (ls, le) = (l.start as usize, l.end as usize);
+                    let (a, b, period) = (s.before as usize, s.after as usize, s.period as usize);
+                    let seam = &seam_planes[ci];
+                    let first = le - from;
+                    let count = s.count as usize;
+                    // Walk clip positions [0..n) in non-overlapping pieces: plain audio, then seam q.
+                    let mut off = 0usize;
+                    for q in 0..count {
+                        let seam_start = first + q * period - a;
+                        // Plain audio before this seam
+                        if off < seam_start {
+                            if q == 0 {
+                                let len = seam_start - off;
+                                add_slice(t, &p[from + off..from + off + len], off);
+                            } else {
+                                // After the previous seam ended at `ls + b`, plain audio continues in [ls..le)
+                                let src_start = ls + b;
+                                let len = seam_start - off;
+                                add_slice(t, &p[src_start..src_start + len], off);
+                            }
+                            off = seam_start;
+                        }
+                        let take = seam.len().min(n.saturating_sub(off));
+                        if take > 0 {
+                            add_slice(t, &seam[..take], off);
+                            off += take;
+                        }
+                    }
+                    // Tail after the last seam (inside the final loop pass [ls + b .. le))
+                    if off < n {
+                        let src_start = ls + b;
+                        let len = n - off;
+                        add_slice(t, &p[src_start..src_start + len], off);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Precompute the blended crossfade seam once per channel (reused across every loop repeat).
+fn precompute_seams(x: &[&[f32]], l: &Loop, s: &Seams) -> Vec<Vec<f32>> {
+    let gains = seam_gains(x, l, s);
+    let (ls, le, a) = (l.start as usize, l.end as usize, s.before as usize);
+    x.iter()
+        .map(|p| {
+            gains
+                .iter()
+                .enumerate()
+                .map(|(i, (g_out, g_in))| (f64::from(p[le - a + i]) * g_out + f64::from(p[ls - a + i]) * g_in) as f32)
+                .collect()
+        })
+        .collect()
 }
 
 /// `θ` in `(0, π/2)` at index `i` of a ramp of `n` samples.
@@ -431,5 +540,35 @@ mod tests {
         mix_into(&mut t, &[vec![0.5, 0.5], vec![0.25, 0.25]], 4);
         assert_eq!(t[0], vec![0.0, 0.0, 0.0, 1.0, 1.5, 0.5]);
         assert_eq!(t[1], vec![0.0, 0.0, 0.0, 1.0, 1.25, 0.25]);
+    }
+
+    #[test]
+    fn placed_mix_into_is_bit_identical_to_render_and_mix() {
+        let l = noise(10_000, 11);
+        let r = noise(10_000, 29);
+        let cases = [
+            Placed { start: 13, from: 100, to: 1200, looped: None, gain: 0.75, fade_in: 50, fade_out: 80 },
+            Placed { start: 0, from: 200, to: 3000, looped: Some(Loop { start: 1000, end: 3000, length: 8500, crossfade: 400 }), gain: 0.5, fade_in: 300, fade_out: 500 },
+            // Seam truncated right at the clip end and fade overlapping the seam
+            Placed { start: 7, from: 0, to: 1000, looped: Some(Loop { start: 400, end: 1000, length: 1050, crossfade: 200 }), gain: 1.0, fade_in: 100, fade_out: 150 },
+            // Hard seam (no handles)
+            Placed { start: 5, from: 0, to: 10_000, looped: Some(Loop { start: 0, end: 10_000, length: 25_000, crossfade: 400 }), gain: 0.8, fade_in: 10, fade_out: 20 },
+        ];
+        for c in cases {
+            // Stereo onto stereo + mono onto stereo
+            for planes in [vec![l.as_slice(), r.as_slice()], vec![l.as_slice()]] {
+                let mut want = vec![vec![0.1f32; 20], vec![-0.2f32; 20]];
+                let mut got = want.clone();
+                mix_into(&mut want, &c.render(&planes), c.start as usize);
+                c.mix_into(&planes, &mut got);
+                assert_eq!(got.len(), want.len());
+                for ch in 0..2 {
+                    assert_eq!(got[ch].len(), want[ch].len());
+                    for (i, (a, b)) in got[ch].iter().zip(&want[ch]).enumerate() {
+                        assert_eq!(a.to_bits(), b.to_bits(), "ch={ch} i={i} clip={c:?}");
+                    }
+                }
+            }
+        }
     }
 }

@@ -59,8 +59,8 @@ pub struct Reduction {
 /// [post_insert], and what the inserts that compress did.
 pub(crate) fn through_inserts(s: &Session, t: &Track, src: &Source) -> Result<(Source, Vec<Reduction>), OpError> {
     let (mut l, mut r) = match &src.r {
-        None => (src.l.clone(), src.l.clone()),
-        Some(r) => (src.l.clone(), r.clone()),
+        None => (src.l.to_vec(), src.l.to_vec()),
+        Some(r) => (src.l.to_vec(), r.to_vec()),
     };
     match input_mode(t.mono) {
         Some(InputMode::Left) => r.clone_from(&l),
@@ -74,19 +74,17 @@ pub(crate) fn through_inserts(s: &Session, t: &Track, src: &Source) -> Result<(S
         }
         _ => {}
     }
-    through_chain(s, On::Track(&t.id), &t.inserts, Source { l, r: Some(r) })
+    through_chain(s, On::Track(&t.id), &t.inserts, l, r)
 }
 
 /// A signal through a chain of inserts, and what those that compress did. Processed in whole
 /// 480-frame blocks, like the live engine; the chain's reported latency is removed (the signal is
 /// followed by that much silence so nothing is cut).
-pub(crate) fn through_chain(s: &Session, on: On, inserts: &[Insert], src: Source) -> Result<(Source, Vec<Reduction>), OpError> {
-    let n = src.frames();
-    let mut l = src.l;
-    let mut r = src.r.unwrap_or_else(|| l.clone());
+pub(crate) fn through_chain(s: &Session, on: On, inserts: &[Insert], mut l: Vec<f32>, mut r: Vec<f32>) -> Result<(Source, Vec<Reduction>), OpError> {
+    let n = l.len();
     let made: Vec<_> = inserts.iter().filter(|i| !i.bypass).map(|i| s.make(on, i).map(|(f, m)| (f, m.map(|m| (i.id.clone(), m))))).collect::<Result<_, _>>()?;
     let (mut fx, meters): (Vec<Box<dyn AudioEffect>>, Vec<_>) = made.into_iter().unzip();
-    if fx.is_empty() { return Ok((Source { l, r: Some(r) }, Vec::new())); }
+    if fx.is_empty() { return Ok((Source::from_vecs(l, Some(r)), Vec::new())); }
     let mut taken: Vec<Vec<f64>> = vec![Vec::new(); fx.len()];
     tapehand_engine::denoise::warm_up_thread();
     let latency: usize = fx.iter().map(|f| f.latency_samples() as usize).sum();
@@ -109,7 +107,13 @@ pub(crate) fn through_chain(s: &Session, on: On, inserts: &[Insert], src: Source
             working: an::round(working.len() as f64 / db.len().max(1) as f64, 2),
         })
     }).collect();
-    Ok((Source { l: l[latency..latency + n].to_vec(), r: Some(r[latency..latency + n].to_vec()) }, reductions))
+    if latency > 0 {
+        l.copy_within(latency..latency + n, 0);
+        r.copy_within(latency..latency + n, 0);
+    }
+    l.truncate(n);
+    r.truncate(n);
+    Ok((Source::from_vecs(l, Some(r)), reductions))
 }
 
 /// Activity (VAD) of a signal, for reports.
