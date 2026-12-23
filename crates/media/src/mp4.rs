@@ -9,6 +9,8 @@
 //! `iTunSMPB` holds hexadecimal numbers: a zero, the delay, the padding and the length in samples.
 //! It counts when there is no edit list, or only one that plays everything.
 
+use std::io::{Read, Seek, SeekFrom};
+
 use crate::{rescale, unsupported, MediaError, MAX_SILENCE_SECONDS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,9 +80,10 @@ fn itunes(moov: &[u8]) -> Option<(u64, u64)> {
     (length > 0).then_some((delay, length))
 }
 
-/// The timing of track `id` (its `tkhd` id). What isn't there is left empty.
-pub fn timing(file: &[u8], id: u32) -> Timing {
-    let Some(moov) = child(file, b"moov") else { return Timing::default() };
+/// Maximum `moov` box size read into memory when streaming from a file (guards hostile files).
+const MAX_MOOV_BYTES: u64 = 64 << 20;
+
+fn timing_from_moov(moov: &[u8], id: u32) -> Timing {
     let trak = boxes(moov).filter(|(k, _)| k == b"trak").map(|(_, b)| b).find(|t| {
         child(t, b"tkhd").and_then(|h| u32_at(h, if h.first()? == &1 { 20 } else { 12 })) == Some(id)
     });
@@ -90,6 +93,43 @@ pub fn timing(file: &[u8], id: u32) -> Timing {
         edits: trak.and_then(|t| edits(child(child(t, b"edts")?, b"elst")?)).unwrap_or_default(),
         itunes: itunes(moov),
     }
+}
+
+/// The timing of track `id` (its `tkhd` id). What isn't there is left empty.
+pub fn timing(file: &[u8], id: u32) -> Timing {
+    let Some(moov) = child(file, b"moov") else { return Timing::default() };
+    timing_from_moov(moov, id)
+}
+
+/// Stream-scan top-level boxes in `[start, end)` of `r`, seeking past `mdat` and reading only the
+/// `moov` box into memory. Produces the same [Timing] as [`timing`].
+pub fn timing_from_reader<R: Read + Seek>(r: &mut R, start: u64, end: u64, id: u32) -> Timing {
+    let mut pos = start;
+    while pos.saturating_add(8) <= end {
+        if r.seek(SeekFrom::Start(pos)).is_err() { return Timing::default(); }
+        let mut head = [0u8; 8];
+        if r.read_exact(&mut head).is_err() { return Timing::default(); }
+        let kind: [u8; 4] = [head[4], head[5], head[6], head[7]];
+        let (hdr_len, size) = match u32::from_be_bytes([head[0], head[1], head[2], head[3]]) {
+            0 => (8u64, end - pos),
+            1 => {
+                let mut ext = [0u8; 8];
+                if pos.saturating_add(16) > end || r.read_exact(&mut ext).is_err() { return Timing::default(); }
+                (16u64, u64::from_be_bytes(ext))
+            }
+            n => (8u64, n as u64),
+        };
+        if size < hdr_len || pos.saturating_add(size) > end { return Timing::default(); }
+        let body_len = size - hdr_len;
+        if &kind == b"moov" {
+            if body_len > MAX_MOOV_BYTES { return Timing::default(); }
+            let mut moov = vec![0u8; body_len as usize];
+            if r.read_exact(&mut moov).is_err() { return Timing::default(); }
+            return timing_from_moov(&moov, id);
+        }
+        pos += size;
+    }
+    Timing::default()
 }
 
 impl Timing {

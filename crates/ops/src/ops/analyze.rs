@@ -197,15 +197,16 @@ impl Op for Analyze {
         for f in &a.files {
             if f.trim().is_empty() { return Err(OpError::Usage("files: an empty path".into())); }
             let path = ctx.dir.join(f);
-            let bytes = std::fs::read(&path).map_err(|e| OpError::Io(format!("{}: {e}", path.display())))?;
-            let w = tapehand_media::decode(&bytes).map_err(|e| crate::render::wav_err("file", &path, e))?;
-            let x = tapehand_wavio::resample(&w.samples, w.channels, w.sample_rate, tapehand_wavio::SAMPLE_RATE)
+            let w = tapehand_media::decode_file(&path).map_err(|e| crate::render::wav_err("file", &path, e))?;
+            let (source_rate, channels, file_notes) = (w.sample_rate, w.channels, w.notes);
+            let mut planes = tapehand_wavio::resample_to_planar(w.samples, channels, source_rate, tapehand_wavio::SAMPLE_RATE)
                 .map_err(|e| crate::render::wav_err("file", &path, e))?;
-            let w48 = tapehand_media::Audio { samples: x, ..w };
-            let src = if w48.channels == 1 { Source { l: w48.samples.clone(), r: None } } else { Source { l: w48.channel(0), r: Some(w48.channel(1)) } };
-            notes.extend(w48.notes.iter().map(|n| format!("{f}: {n}")));
-            if w48.sample_rate != tapehand_wavio::SAMPLE_RATE { notes.push(format!("{f}: resampled from {} Hz for analysis", w48.sample_rate)); }
-            files.push(FileAnalysis { file: f.clone(), sample_rate: w48.sample_rate, channels: w48.channels, analysis: measure(src.signal()).0 });
+            let r = (planes.len() > 1).then(|| planes.pop()).flatten();
+            let l = planes.pop().unwrap_or_default();
+            let src = Source::from_vecs(l, r);
+            notes.extend(file_notes.iter().map(|n| format!("{f}: {n}")));
+            if source_rate != tapehand_wavio::SAMPLE_RATE { notes.push(format!("{f}: resampled from {source_rate} Hz for analysis")); }
+            files.push(FileAnalysis { file: f.clone(), sample_rate: source_rate, channels, analysis: measure(src.signal()).0 });
         }
         Ok(Done::read(Report { tracks, master, ducking, buses, files, crosstalk, notes }))
     }

@@ -353,8 +353,7 @@ pub fn run(ctx: &Ctx, name: &str, args: Value) -> Result<Outcome, OpError> {
                     if let Some(parent) = to.parent() {
                         std::fs::create_dir_all(parent).map_err(|e| OpError::Io(format!("cannot create {}: {e}", parent.display())))?;
                     }
-                    let bytes = std::fs::read(from).map_err(|e| OpError::Io(format!("cannot read {}: {e}", from.display())))?;
-                    write_atomic(to, &bytes)?;
+                    copy_atomic(from, to)?;
                 }
             }
         }
@@ -370,27 +369,50 @@ pub fn run_detached(name: &str, args: Value, plugins: Option<Plugins>) -> Result
     Ok(apply(&ctx, &Project::new(), name, args)?.report)
 }
 
-/// Write next to the target, fsync, then rename over it, so a failure never leaves a partial
-/// file.
-pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), OpError> {
+/// Create a sibling `.partial-<pid>` file, run `f` to populate it, fsync, and rename over `path`.
+/// Any error removes the partial file so nothing half-written is ever left behind.
+pub(crate) fn write_atomic_with(path: &Path, f: impl FnOnce(&mut std::fs::File) -> Result<(), OpError>) -> Result<(), OpError> {
     let io = |e: std::io::Error| OpError::Io(format!("cannot write {}: {e}", path.display()));
     let mut tmp: PathBuf = path.to_path_buf();
     let mut name = path.file_name().ok_or_else(|| OpError::Usage(format!("{} is not a file path", path.display())))?.to_os_string();
     name.push(format!(".partial-{}", std::process::id()));
     tmp.set_file_name(name);
-    let write = || -> std::io::Result<()> {
-        use std::io::Write;
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all() // on disk before it replaces the target
+    let mut file = match std::fs::File::create(&tmp) {
+        Ok(file) => file,
+        Err(e) => return Err(io(e)),
     };
-    if let Err(e) = write() {
+    if let Err(e) = f(&mut file) {
+        drop(file);
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = file.sync_all() {
+        drop(file);
         let _ = std::fs::remove_file(&tmp);
         return Err(io(e));
     }
+    drop(file);
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         io(e)
+    })
+}
+
+/// Stream-copy `from` atomically to `to` without loading the file into memory.
+pub(crate) fn copy_atomic(from: &Path, to: &Path) -> Result<(), OpError> {
+    let mut src = std::fs::File::open(from).map_err(|e| OpError::Io(format!("cannot read {}: {e}", from.display())))?;
+    write_atomic_with(to, |dst| {
+        std::io::copy(&mut src, dst).map_err(|e| OpError::Io(format!("cannot write {}: {e}", to.display())))?;
+        Ok(())
+    })
+}
+
+/// Write next to the target, fsync, then rename over it, so a failure never leaves a partial
+/// file.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), OpError> {
+    write_atomic_with(path, |f| {
+        use std::io::Write;
+        f.write_all(bytes).map_err(|e| OpError::Io(format!("cannot write {}: {e}", path.display())))
     })
 }
 

@@ -29,7 +29,9 @@
 //!
 //! Hostile input returns a [MediaError]; a panic in a decoder is caught and returned as one too.
 
-use std::io::Cursor;
+use std::fs::File;
+use std::io::{self, Cursor, Read, Seek, SeekFrom};
+use std::path::Path;
 
 use tapehand_wavio::{WavError, MAX_SOURCE_RATE, MIN_SOURCE_RATE};
 use symphonia::core::codecs::audio::well_known::{CODEC_ID_AAC, CODEC_ID_AC3, CODEC_ID_ALAC, CODEC_ID_EAC3, CODEC_ID_FLAC, CODEC_ID_MP3, CODEC_ID_OPUS};
@@ -37,7 +39,7 @@ use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, TrackType};
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 
 pub mod aac;
@@ -69,6 +71,19 @@ impl Audio {
         let n = self.channels as usize;
         if c >= n { return Vec::new(); }
         self.samples.iter().skip(c).step_by(n).copied().collect()
+    }
+    /// Split into planar channels: moves `samples` with zero copy for mono, single-pass
+    /// deinterleave for stereo.
+    pub fn into_planar(self) -> Vec<Vec<f32>> {
+        if self.channels <= 1 { return vec![self.samples]; }
+        let frames = self.samples.len() / 2;
+        let mut l = Vec::with_capacity(frames);
+        let mut r = Vec::with_capacity(frames);
+        for f in self.samples.chunks_exact(2) {
+            l.push(f[0]);
+            r.push(f[1]);
+        }
+        vec![l, r]
     }
 }
 
@@ -165,7 +180,126 @@ pub fn decode(bytes: &[u8]) -> Result<Audio, MediaError> {
     }
     let b = without_tags(bytes);
     let kind = sniff(b)?;
-    std::panic::catch_unwind(|| compressed(b, kind)).unwrap_or_else(|_| malformed(format!("{}: the decoder gave up on it", kind.name())))
+    let head = &b[..b.len().min(200)];
+    let len = b.len() as u64;
+    let source = Box::new(Cursor::new(b.to_vec()));
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        compressed_source(source, head, len, kind, |id| mp4::timing(b, id))
+    }))
+    .unwrap_or_else(|_| malformed(format!("{}: the decoder gave up on it", kind.name())))
+}
+
+/// A sub-range `[start, end)` of a `File`, so symphonia streams directly from disk without
+/// reading ID3 tags or loading giant files (such as MP4 videos) into RAM.
+struct SliceFile {
+    file: File,
+    start: u64,
+    end: u64,
+    pos: u64,
+}
+
+impl Read for SliceFile {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let rem = self.end.saturating_sub(self.pos);
+        if rem == 0 { return Ok(0); }
+        let take = buf.len().min(rem as usize);
+        let n = self.file.read(&mut buf[..take])?;
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for SliceFile {
+    fn seek(&mut self, style: SeekFrom) -> io::Result<u64> {
+        let len = self.end - self.start;
+        let rel = match style {
+            SeekFrom::Start(n) => n as i128,
+            SeekFrom::End(n) => len as i128 + n as i128,
+            SeekFrom::Current(n) => (self.pos - self.start) as i128 + n as i128,
+        };
+        if rel < 0 { return Err(io::Error::new(io::ErrorKind::InvalidInput, "seek before start")); }
+        let target = self.start.saturating_add(rel as u64);
+        self.pos = self.file.seek(SeekFrom::Start(target))?;
+        Ok(self.pos.saturating_sub(self.start))
+    }
+}
+
+impl MediaSource for SliceFile {
+    fn is_seekable(&self) -> bool { true }
+    fn byte_len(&self) -> Option<u64> { Some(self.end - self.start) }
+}
+
+/// Locate the `[start, end)` byte span of `file` matching [`without_tags`], without reading the
+/// whole file into memory.
+fn file_span(file: &mut File, len: u64) -> io::Result<(u64, u64)> {
+    let mut start = 0u64;
+    let mut hdr = [0u8; 10];
+    while len.saturating_sub(start) >= 10 {
+        file.seek(SeekFrom::Start(start))?;
+        file.read_exact(&mut hdr)?;
+        if &hdr[..3] != b"ID3" { break; }
+        let size = [hdr[6], hdr[7], hdr[8], hdr[9]].iter().fold(0u64, |n, s| n << 7 | (s & 0x7F) as u64);
+        let footer = if hdr[5] & 0x10 != 0 { 10u64 } else { 0 };
+        start = start.saturating_add(10).saturating_add(size).saturating_add(footer).min(len);
+    }
+    if start < len {
+        let mut probe = [0u8; 8];
+        let want = (len - start).min(8) as usize;
+        file.seek(SeekFrom::Start(start))?;
+        file.read_exact(&mut probe[..want])?;
+        if probe[0] == 0 && !is_mp4(&probe[..want]) {
+            let mut buf = [0u8; 4096];
+            file.seek(SeekFrom::Start(start))?;
+            loop {
+                let n = file.read(&mut buf)?;
+                if n == 0 { start = len; break; }
+                if let Some(i) = buf[..n].iter().position(|&x| x != 0) {
+                    start += i as u64;
+                    break;
+                }
+                start += n as u64;
+            }
+        }
+    }
+    let mut end = len;
+    if end.saturating_sub(start) >= 128 {
+        let mut tag = [0u8; 3];
+        file.seek(SeekFrom::Start(end - 128))?;
+        file.read_exact(&mut tag)?;
+        if &tag == b"TAG" { end -= 128; }
+    }
+    Ok((start, end))
+}
+
+/// Stream-decode an audio file from disk at its own rate, without loading the whole file into RAM.
+pub fn decode_file(path: impl AsRef<Path>) -> Result<Audio, MediaError> {
+    let path = path.as_ref();
+    let mut file = File::open(path).map_err(WavError::Io)?;
+    let len = file.metadata().map_err(WavError::Io)?.len();
+    let mut magic = [0u8; 4];
+    let got = if len >= 4 { file.read_exact(&mut magic).map_err(WavError::Io)?; 4 } else { 0 };
+    if got == 4 && &magic == b"RIFF" {
+        file.seek(SeekFrom::Start(0)).map_err(WavError::Io)?;
+        let w = tapehand_wavio::decode_reader_any_rate(file, len)?;
+        return Ok(Audio { format: w.spec.format.name(), channels: w.spec.channels, sample_rate: w.spec.sample_rate, samples: w.samples, notes: Vec::new() });
+    }
+    let (start, end) = file_span(&mut file, len).map_err(WavError::Io)?;
+    let head_len = (end - start).min(200) as usize;
+    let mut head = vec![0u8; head_len];
+    if head_len > 0 {
+        file.seek(SeekFrom::Start(start)).map_err(WavError::Io)?;
+        file.read_exact(&mut head).map_err(WavError::Io)?;
+    }
+    let kind = sniff(&head)?;
+    file.seek(SeekFrom::Start(start)).map_err(WavError::Io)?;
+    let source = Box::new(SliceFile { file, start, end, pos: start });
+    let span_len = end - start;
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        compressed_source(source, &head, span_len, kind, |id| {
+            File::open(path).map(|mut f| mp4::timing_from_reader(&mut f, start, end, id)).unwrap_or_default()
+        })
+    }))
+    .unwrap_or_else(|_| malformed(format!("{}: the decoder gave up on it", kind.name())))
 }
 
 /// Interleaved samples being put together, packet by packet.
@@ -197,16 +331,22 @@ fn rescale(x: u64, from: u32, rate: u32) -> u64 {
     u64::try_from((x as u128 * rate as u128 + from / 2) / from).unwrap_or(u64::MAX)
 }
 
-fn compressed(b: &[u8], kind: Kind) -> Result<Audio, MediaError> {
+fn compressed_source(
+    source: Box<dyn MediaSource>,
+    head: &[u8],
+    source_bytes: u64,
+    kind: Kind,
+    mp4_timing: impl FnOnce(u32) -> mp4::Timing,
+) -> Result<Audio, MediaError> {
     let name = kind.name();
     let fail = |e: Error| match e {
         Error::Unsupported(m) => MediaError::Unsupported(format!("{name}: {m}")),
         e => MediaError::Malformed(format!("{name}: {e}")),
     };
-    if kind == Kind::Adts { aac::check_adts(b)?; }
+    if kind == Kind::Adts { aac::check_adts(head)?; }
     let mut hint = Hint::new();
     hint.with_extension(match kind { Kind::Mp3 => "mp3", Kind::Flac => "flac", Kind::Adts => "aac", _ => "mp4" });
-    let stream = MediaSourceStream::new(Box::new(Cursor::new(b)), Default::default());
+    let stream = MediaSourceStream::new(source, Default::default());
     let mut reader = symphonia::default::get_probe().probe(&hint, stream, FormatOptions::default(), MetadataOptions::default()).map_err(fail)?;
     let audio_tracks = reader.tracks().iter().filter(|t| t.codec_params.as_ref().is_some_and(|p| p.audio().is_some())).count();
     let Some(track) = reader.default_track(TrackType::Audio) else { return unsupported(format!("{name} without an audio track this can read")) };
@@ -244,6 +384,8 @@ fn compressed(b: &[u8], kind: Kind) -> Result<Audio, MediaError> {
         if format == "aac" && looked < 200 {
             looked += 1;
             sbr += aac::has_sbr(&p.data) as u32;
+            // Reject HE-AAC as soon as the 200-packet sample is complete, rather than decoding the whole file.
+            if looked == 200 && sbr * 2 > looked { return aac::he_aac(); }
         }
         let first = *origin.get_or_insert(p.pts.get());
         let pts = p.pts.get().saturating_sub(first).max(0) as u64;
@@ -253,7 +395,12 @@ fn compressed(b: &[u8], kind: Kind) -> Result<Audio, MediaError> {
                 if !(1..=2).contains(&channels) { return unsupported(format!("{channels} channels")); }
                 if !(MIN_SOURCE_RATE..=MAX_SOURCE_RATE).contains(&rate) { return Err(WavError::UnsupportedSampleRate(rate).into()); }
                 let ticks = if ticks == 0 { rate } else { ticks };
-                let line = out.get_or_insert_with(|| Timeline { samples: Vec::new(), channels, rate, gaps: Vec::new() });
+                let line = out.get_or_insert_with(|| {
+                    // Cap pre-allocation by file size so a hostile tiny header can't force a huge Vec.
+                    let cap_frames = declared.unwrap_or(0).min(MAX_SECONDS * rate as u64).min(source_bytes.saturating_mul(64));
+                    let cap = usize::try_from(cap_frames.saturating_mul(channels as u64)).unwrap_or(0);
+                    Timeline { samples: Vec::with_capacity(cap), channels, rate, gaps: Vec::new() }
+                });
                 if (line.channels, line.rate) != (channels, rate) { bad += 1; continue; }
                 buf.clear();
                 audio.copy_to_vec_interleaved(&mut buf);
@@ -299,7 +446,7 @@ fn compressed(b: &[u8], kind: Kind) -> Result<Audio, MediaError> {
         }
         Kind::Mp4 => {
             line.samples.truncate(usize::try_from(end).unwrap_or(usize::MAX).saturating_mul(channels));
-            let timing = mp4::timing(b, id);
+            let timing = mp4_timing(id);
             if !timing.known() { late(&mut notes, 1024); }
             let origin = rescale(origin.unwrap_or(0).max(0) as u64, timing.media_scale.max(1), rate);
             timing.apply(&mut line.samples, channels, rate, origin)?
@@ -315,7 +462,7 @@ fn compressed(b: &[u8], kind: Kind) -> Result<Audio, MediaError> {
     }
     // An MP3's length is a guess unless a header states it.
     let stated = match kind {
-        Kind::Mp3 => declared.filter(|_| b[..b.len().min(200)].windows(4).any(|w| matches!(w, b"Xing" | b"Info" | b"VBRI"))),
+        Kind::Mp3 => declared.filter(|_| head.windows(4).any(|w| matches!(w, b"Xing" | b"Info" | b"VBRI"))),
         Kind::Flac => declared,
         _ => None,
     };

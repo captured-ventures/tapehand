@@ -112,8 +112,7 @@ pub struct Report {
 /// An audio file's length at 48 kHz. (What is odd about it was said when it was added.)
 fn file_frames(ctx: &Ctx, file: &str) -> Result<u64, OpError> {
     let path = ctx.dir.join(file);
-    let bytes = std::fs::read(&path).map_err(|e| OpError::Io(format!("cannot read {}: {e}", path.display())))?;
-    let a = tapehand_media::decode(&bytes).map_err(|e| OpError::Invalid(format!("{}: {e}", path.display())))?;
+    let a = tapehand_media::decode_file(&path).map_err(|e| crate::render::wav_err("cannot read", &path, e))?;
     Ok(tapehand_wavio::resampled_len(a.frames(), a.sample_rate, tapehand_wavio::SAMPLE_RATE) as u64)
 }
 

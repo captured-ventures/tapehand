@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::builtins::effect_mix;
 use crate::plugins::{On, Session};
-use crate::render::{pass, Loaded, Source};
+use crate::render::{pass, Loaded};
 use crate::signals::{through_chain, Reduction, SignalAnalysis};
 use crate::OpError;
 
@@ -44,11 +44,9 @@ fn senders(p: &Project, b: usize) -> Vec<usize> {
     (0..p.tracks.len()).filter(|&i| !p.tracks[i].mute && p.tracks[i].sends.iter().any(|s| s.bus == *id)).collect()
 }
 
-fn source(out: Rendered) -> Source { Source { l: out.left, r: Some(out.right) } }
-
-fn scale(s: &mut Source, db: f64) {
+fn scale(out: &mut Rendered, db: f64) {
     let k = 10f64.powf(db / 20.0) as f32;
-    for v in s.l.iter_mut().chain(s.r.iter_mut().flatten()) { *v *= k; }
+    for v in out.left.iter_mut().chain(out.right.iter_mut()) { *v *= k; }
 }
 
 /// Loudness of what return bus `b` adds to the main mix against its senders without it, LU.
@@ -65,14 +63,13 @@ pub(crate) fn wet_lu(p: &Project, loaded: &Loaded, b: usize) -> Result<Option<f6
     let silent: Vec<String> = q.tracks.iter().filter(|t| t.mute).map(|t| format!("ch/{}/", t.id)).collect();
     q.timeline.automation.retain(|a| !a.target.starts_with("mix/main/") && !silent.iter().any(|s| a.target.starts_with(s.as_str())));
     for (i, x) in q.buses.iter_mut().enumerate() { if i != b { x.mute = true; } }
-    let with = pass(&q, loaded, None, 0.0, None)?.out;
+    let mut wet = pass(&q, loaded, None, 0.0, None)?.out;
     q.buses[b].mute = true;
-    let mut dry = source(pass(&q, loaded, None, 0.0, None)?.out);
-    let mut wet = source(with);
-    for (w, d) in wet.l.iter_mut().zip(&dry.l).chain(wet.r.iter_mut().flatten().zip(dry.r.iter().flatten())) { *w -= d; }
+    let mut dry = pass(&q, loaded, None, 0.0, None)?.out;
+    for (w, d) in wet.left.iter_mut().zip(&dry.left).chain(wet.right.iter_mut().zip(&dry.right)) { *w -= d; }
     scale(&mut wet, HEADROOM_DB);
     scale(&mut dry, HEADROOM_DB);
-    let lufs = |s: &Source| an::integrated_lufs(s.signal());
+    let lufs = |s: &Rendered| an::integrated_lufs(Signal::stereo(&s.left, &s.right));
     Ok(lufs(&wet).zip(lufs(&dry)).map(|(w, d)| an::round(w - d, 1)))
 }
 
@@ -80,19 +77,19 @@ pub(crate) fn wet_lu(p: &Project, loaded: &Loaded, b: usize) -> Result<Option<f6
 pub(crate) fn measure(p: &Project, loaded: &Loaded, measure: impl Fn(Signal) -> SignalAnalysis) -> Result<Vec<BusAnalysis>, OpError> {
     (0..p.buses.len()).map(|b| {
         let bus = &p.buses[b];
-        let out = source(pass(p, loaded, Some(b), 0.0, None)?.out);
+        let out = pass(p, loaded, Some(b), 0.0, None)?.out;
         let gain_reduction = if bus.inserts.iter().any(|i| !i.bypass && matches!(i.kind, InsertKind::Compressor | InsertKind::Broadcast)) {
             let mut q = p.clone();
             let chain = std::mem::take(&mut q.buses[b].inserts);
             q.buses[b].gain_db = -HEADROOM_DB;
             q.buses[b].mute = false;
-            let mut fed = source(pass(&q, loaded, Some(b), 0.0, None)?.out);
+            let mut fed = pass(&q, loaded, Some(b), 0.0, None)?.out;
             scale(&mut fed, HEADROOM_DB);
-            through_chain(&loaded.plugins, On::Bus(&bus.id), &chain, fed)?.1
+            through_chain(&loaded.plugins, On::Bus(&bus.id), &chain, fed.left, fed.right)?.1
         } else {
             Vec::new()
         };
-        Ok(BusAnalysis { id: bus.id.clone(), returns: bus.returns, analysis: measure(out.signal()), wet_lu: wet_lu(p, loaded, b)?, gain_reduction })
+        Ok(BusAnalysis { id: bus.id.clone(), returns: bus.returns, analysis: measure(Signal::stereo(&out.left, &out.right)), wet_lu: wet_lu(p, loaded, b)?, gain_reduction })
     }).collect()
 }
 

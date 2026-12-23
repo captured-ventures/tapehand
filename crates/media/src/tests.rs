@@ -123,3 +123,26 @@ fn a_broken_timestamp_cant_ask_for_hours_of_silence() {
     assert_eq!((t.frames(), &t.gaps[..]), (600_050, &[(50, 599_990), (600_040, 10)][..]));
     assert!(t.silence(1).is_err() && t.silence(u64::MAX / 2).is_err());
 }
+
+#[test]
+fn decode_file_matches_decode_on_test_data() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+        let path = entry.path();
+        if !path.is_file() { continue; }
+        let bytes = std::fs::read(&path).unwrap();
+        let from_mem = decode(&bytes);
+        let from_file = decode_file(&path);
+        match (from_mem, from_file) {
+            (Ok(a), Ok(b)) => {
+                assert_eq!((a.format, a.channels, a.sample_rate, a.notes), (b.format, b.channels, b.sample_rate, b.notes), "{}", path.display());
+                assert_eq!(a.samples.len(), b.samples.len(), "{}", path.display());
+                for (i, (x, y)) in a.samples.iter().zip(&b.samples).enumerate() {
+                    assert_eq!(x.to_bits(), y.to_bits(), "{} sample {i}", path.display());
+                }
+            }
+            (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string(), "{}", path.display()),
+            (a, b) => panic!("{}: mem={:?} vs file={:?}", path.display(), a.is_ok(), b.is_ok()),
+        }
+    }
+}

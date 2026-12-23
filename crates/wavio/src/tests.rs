@@ -572,3 +572,63 @@ fn import_path_resamples_files_to_48k() {
     assert!(read_file_resampled(dir.join("missing.wav")).unwrap_err().is_io());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn fast_quantize_and_streaming_planar_encode_match_reference_bit_for_bit() {
+    // Exhaustive halfway and boundary checks for quant_pcm16 and quant_pcm24 vs f32/f64::round().
+    let ref16 = |x: f32| (x * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
+    let ref24 = |x: f32| (f64::from(x) * 8_388_608.0).round().clamp(-8_388_608.0, 8_388_607.0) as i32;
+    let mut probe = vec![-2.0f32, -1.0001, -1.0, -0.0, 0.0, 1.0, 1.0001, 2.0, f32::MIN_POSITIVE, -f32::MIN_POSITIVE];
+    for k in -40..=40 {
+        for base in [0.0f32, 0.5 / 32768.0, -0.5 / 32768.0, 0.5 / 8_388_608.0, -0.5 / 8_388_608.0, 32767.0 / 32768.0, -32768.0 / 32768.0, 8_388_607.0 / 8_388_608.0] {
+            let bits = (base.to_bits() as i64 + k) as u32;
+            let v = f32::from_bits(bits);
+            if v.is_finite() { probe.push(v); }
+        }
+    }
+    let mut g = Lcg(0xCAFE);
+    for _ in 0..50_000 {
+        let v = (g.next() as f32 / u32::MAX as f32) * 2.2 - 1.1;
+        probe.push(v);
+    }
+    for &x in &probe {
+        assert_eq!(quant_pcm16(x), ref16(x), "pcm16 x={x:?} ({:#010x})", x.to_bits());
+        assert_eq!(quant_pcm24(x), ref24(x), "pcm24 x={x:?} ({:#010x})", x.to_bits());
+    }
+
+    // quantize_planar_in_place + write_planar must match encode -> decode bit-for-bit.
+    let n = 4096;
+    let l: Vec<f32> = (0..n).map(|i| ((i as f64) * 0.123).sin() as f32 * 1.05).collect();
+    let r: Vec<f32> = (0..n).map(|i| ((i as f64) * 0.271).cos() as f32 * 1.05).collect();
+    let interleaved: Vec<f32> = l.iter().zip(&r).flat_map(|(&a, &b)| [a, b]).collect();
+    for fmt in [SampleFormat::F32, SampleFormat::Pcm24, SampleFormat::Pcm16] {
+        let sp = spec(2, fmt);
+        let want_bytes = encode(&sp, &interleaved).unwrap();
+        let want_dec = decode(&want_bytes).unwrap();
+        let (mut ql, mut qr) = (l.clone(), r.clone());
+        quantize_planar_in_place(fmt, &mut ql, &mut qr).unwrap();
+        assert_eq!(ql, want_dec.channel(0), "quantized L {fmt:?}");
+        assert_eq!(qr, want_dec.channel(1), "quantized R {fmt:?}");
+        let mut streamed = Vec::new();
+        write_planar(&mut streamed, &sp, &ql, &qr).unwrap();
+        assert_eq!(streamed, want_bytes, "streamed WAV bytes {fmt:?}");
+    }
+}
+
+#[test]
+fn resample_to_planar_matches_resample_bit_for_bit() {
+    for (ch, from) in [(1u16, 48_000u32), (2, 48_000), (1, 44_100), (2, 44_100), (2, 96_000)] {
+        let frames = if ch == 2 && from == 44_100 { 70_000 } else { 4_410 }; // exercises both parallel and single-thread paths
+        let x: Vec<f32> = (0..frames * ch as usize).map(|i| ((i as f64) * 0.037).sin() as f32 * 0.7).collect();
+        let want = resample(&x, ch, from, SAMPLE_RATE).unwrap();
+        let got = resample_to_planar(x, ch, from, SAMPLE_RATE).unwrap();
+        assert_eq!(got.len(), ch as usize);
+        for c in 0..ch as usize {
+            let want_c: Vec<f32> = want.iter().skip(c).step_by(ch as usize).copied().collect();
+            assert_eq!(got[c].len(), want_c.len());
+            for (i, (a, b)) in got[c].iter().zip(&want_c).enumerate() {
+                assert_eq!(a.to_bits(), b.to_bits(), "ch={ch} from={from} c={c} i={i}");
+            }
+        }
+    }
+}

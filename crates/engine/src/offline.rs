@@ -131,11 +131,12 @@ fn chain_latency(c: &Channel) -> usize {
     })
 }
 
-/// An in-memory track: planar stereo f32 at 48 kHz, played once from the start. A mono track is
-/// stored as L == R, which is the engine's mono contract (centre plays it at 0 dB on both sides).
+/// An in-memory track: planar stereo f32 at 48 kHz, played once from the start. A mono track
+/// shares its single buffer across both channels (`r: None`), matching the engine's mono contract
+/// (centre plays it at 0 dB on both sides) without duplicating memory or cloning across passes.
 pub struct BufferSource {
-    l: Box<[f32]>,
-    r: Box<[f32]>,
+    l: Arc<[f32]>,
+    r: Option<Arc<[f32]>>,
     pos: usize,
     /// Silent frames played before the first sample (latency compensation; set at the start).
     lead: usize,
@@ -147,13 +148,22 @@ impl BufferSource {
         if left.len() != right.len() {
             return Err(RenderError::LengthMismatch { left: left.len(), right: right.len() });
         }
-        Ok(Self { l: left.into_boxed_slice(), r: right.into_boxed_slice(), pos: 0, lead: 0 })
+        Ok(Self { l: Arc::from(left), r: Some(Arc::from(right)), pos: 0, lead: 0 })
     }
 
-    /// A mono source (played as L == R).
+    /// A mono source (played as L == R without duplicating the buffer).
     pub fn mono(x: Vec<f32>) -> Self {
-        let r = x.clone().into_boxed_slice();
-        Self { l: x.into_boxed_slice(), r, pos: 0, lead: 0 }
+        Self { l: Arc::from(x), r: None, pos: 0, lead: 0 }
+    }
+
+    /// Zero-copy constructor from shared planar buffers (`right: None` for mono).
+    pub fn from_planes(left: Arc<[f32]>, right: Option<Arc<[f32]>>) -> Result<Self, RenderError> {
+        if let Some(r) = &right {
+            if left.len() != r.len() {
+                return Err(RenderError::LengthMismatch { left: left.len(), right: r.len() });
+            }
+        }
+        Ok(Self { l: left, r: right, pos: 0, lead: 0 })
     }
 
     /// From interleaved samples with 1 or 2 channels (a partial trailing frame is an error).
@@ -186,7 +196,8 @@ impl BufferSource {
         self.lead -= z;
         let n = (want - z).min(self.l.len().saturating_sub(self.pos));
         l[z..z + n].copy_from_slice(&self.l[self.pos..self.pos + n]);
-        r[z..z + n].copy_from_slice(&self.r[self.pos..self.pos + n]);
+        let r_src = self.r.as_deref().unwrap_or(&self.l);
+        r[z..z + n].copy_from_slice(&r_src[self.pos..self.pos + n]);
         self.pos += n;
         z + n
     }
