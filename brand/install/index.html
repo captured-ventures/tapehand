@@ -88,6 +88,7 @@ h2 { font-size: clamp(2rem, 4.6vw, 3.5rem); font-weight: 600; font-stretch: 118%
 h3 { font-size: 1.25rem; font-weight: 600; line-height: 1.3; letter-spacing: -.008em; }
 .wide { width: var(--wide); margin-inline: auto; }
 .whole { white-space: nowrap; }
+@media (min-width: 40rem) { .roomy { white-space: nowrap; } }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---- Hero ---- */
@@ -410,7 +411,7 @@ Or start a project yourself:
 </div>
 <div>
 <h3>You can undo it</h3>
-<p>Nothing else is installed. Delete what <b>3</b> copied and take out what <b>4</b> added.</p>
+<p>Nothing else is installed. Delete what the script copied in <b>3</b> and take out what it added in <b>4</b>.</p>
 </div>
 </div>
 </div>
@@ -423,7 +424,7 @@ Or start a project yourself:
 <p>This takes a current stable <a href="https://rustup.rs">Rust</a> and a few minutes. On Windows it also takes Visual Studio’s C++ build tools, which the Rust installer offers.</p>
 </div>
 <div>
-<div class="command"><pre><code>cargo install --locked --git https://github.com/captured-ventures/tapehand <span class="whole">tapehand-cli</span> <span class="whole">tapehand-plugin-host</span></code></pre></div>
+<div class="command"><pre><code>cargo install --locked --git <span class="roomy">https://github.com/captured-ventures/tapehand</span> <span class="whole">tapehand-cli</span> <span class="whole">tapehand-plugin-host</span></code></pre></div>
 <p class="rest">It puts the same two programs on your <code>PATH</code>. On other systems, such as Intel Macs or Linux on ARM, it is the only way, but tapehand hasn’t been tested there.</p>
 </div>
 </div>
