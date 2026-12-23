@@ -4,9 +4,8 @@ DRAFT for v0.1.0. It replaces the README.md in the root of the repository at the
 - Both install lines work, on Windows and Linux (x86-64) and macOS (Apple silicon). Neither exists yet.
 - The repository is public. Until then nobody else can use the cargo line or the links.
 - The terminal app is built and the two drawings are replaced by screenshots, or the drawings keep their names and the words under them.
-- "claude mcp add" has been tried on each system, in Windows PowerShell too. It wasn't for this draft. Every tapeh line was run, and the cargo
-  line only against a local copy of the repository.
-- Issue #3 is closed. Then show how you see what waits and answer it, where it now says to run the render yourself.
+- "claude mcp add" has been tried on each system, in Windows PowerShell too. It wasn't for this draft. Every tapeh line was run, in Bash
+  and in Windows PowerShell, and the cargo line only against a local copy of the repository.
 - The outline at the end has become text, and the pages it names exist.
 
 Then adapt the paths: ../mark/ becomes brand/mark/, the drawings are in brand/readme/, and "build from source" goes to docs/install.md.
@@ -86,18 +85,19 @@ agent, here for a short test recording, with a script making the agent's calls:
 | Measurements | Mix −16.0 LUFS, target −16 ±0.5: passed. True peak −1.3 dBTP, limit −1: passed. Music 5.0 dB down while someone speaks. |
 | The whole mix as `final.wav` | `needs_approval`: "a full render (no range) needs the user's approval in auto mode". Nothing is rendered. |
 
-**The final render waits for you.** The agent is told so; tapehand doesn't ask you itself yet. To approve it, run it yourself, in the same
-folder:
+**The final render waits for you,** as a request. tapehand tells the agent to point you to it. You answer in a terminal, in the same folder:
 
 ```sh
-tapeh render episode.tapeh.json -o final.wav
+tapeh requests episode.tapeh.json      # what waits, and why
+tapeh approve episode.tapeh.json p1    # run it: now there is a final.wav
 ```
 
-If you don't agree, tell the agent what to change, or take back its last change with `tapeh undo episode.tapeh.json`, and again for the
-one before. Cuts and settings are kept in the project file, not in your recordings.
+If you don't agree, `tapeh reject episode.tapeh.json p1` takes the request off the list. Then tell the agent what to change, or take back its
+last change with `tapeh undo episode.tapeh.json`, and again for the one before. Cuts and settings are kept in the project file, not in your
+recordings.
 
 `--auto-mode` is what makes full renders and long cuts wait. It holds what goes through tapehand's own tools. An agent that may also use
-your shell could run `tapeh` there without waiting for you.
+your shell could run `tapeh` there without waiting for you, `tapeh approve` included.
 
 ## From the shell
 
