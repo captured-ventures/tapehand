@@ -54,17 +54,24 @@ pub struct Report {
     pub notes: Vec<String>,
 }
 
-fn read(ctx: &Ctx, f: &str) -> Result<(FileInfo, tapehand_media::Audio), OpError> {
+fn hash_file(ctx: &Ctx, f: &str) -> Result<(std::path::PathBuf, String), OpError> {
     if f.trim().is_empty() { return Err(OpError::Usage("empty file path".into())); }
     let path = ctx.dir.join(f);
-    let bytes = std::fs::read(&path).map_err(|e| OpError::Io(format!("{}: {e}", path.display())))?;
-    let w = tapehand_media::decode(&bytes).map_err(|e| crate::render::wav_err("file", &path, e))?;
-    let info = FileInfo { file: f.to_string(), sha256: crate::render::sha256_hex(&bytes), sample_rate: w.sample_rate, channels: w.channels, frames: w.frames() as u64 };
+    let sha256 = crate::render::sha256_file(&path).map_err(|e| OpError::Io(format!("{}: {e}", path.display())))?;
+    Ok((path, sha256))
+}
+
+fn read(path: &std::path::Path, f: &str, sha256: String) -> Result<(FileInfo, tapehand_media::Audio), OpError> {
+    let w = tapehand_media::decode_file(path).map_err(|e| crate::render::wav_err("file", path, e))?;
+    let info = FileInfo { file: f.to_string(), sha256, sample_rate: w.sample_rate, channels: w.channels, frames: w.frames() as u64 };
     Ok((info, w))
 }
 
-fn planar(w: &tapehand_media::Audio) -> (Vec<f32>, Option<Vec<f32>>) {
-    if w.channels == 1 { (w.samples.clone(), None) } else { (w.channel(0), Some(w.channel(1))) }
+fn planar(w: tapehand_media::Audio) -> (Vec<f32>, Option<Vec<f32>>) {
+    let mut planes = w.into_planar();
+    let r = (planes.len() > 1).then(|| planes.pop()).flatten();
+    let l = planes.pop().unwrap_or_default();
+    (l, r)
 }
 
 fn sig<'a>(p: &'a (Vec<f32>, Option<Vec<f32>>)) -> Signal<'a> {
@@ -86,14 +93,61 @@ impl Op for Diff {
 
     fn run(ctx: &Ctx, _p: &Project, a: Args) -> Result<Done<Report>, OpError> {
         if a.threshold_db.is_some_and(|t| !t.is_finite()) { return Err(OpError::Usage("threshold_db: not a finite number".into())); }
-        let (ia, wa) = read(ctx, &a.a)?;
-        let (ib, wb) = read(ctx, &a.b)?;
+        let (path_a, sha_a) = hash_file(ctx, &a.a)?;
+        let (path_b, sha_b) = hash_file(ctx, &a.b)?;
+        let same_bytes = sha_a == sha_b;
+        let delta = |x: Option<f64>, y: Option<f64>| x.zip(y).map(|(x, y)| an::round(y - x, 3));
+        if same_bytes {
+            let (ia, wa) = read(&path_a, &a.a, sha_a)?;
+            let ib = FileInfo { file: a.b.clone(), sha256: sha_b, sample_rate: ia.sample_rate, channels: ia.channels, frames: ia.frames };
+            let mut notes: Vec<String> = [(&a.a, &wa.notes), (&a.b, &wa.notes)]
+                .iter()
+                .flat_map(|(f, ns)| ns.iter().map(move |n| format!("{f}: {n}")))
+                .collect();
+            let pa = planar(wa);
+            let sa = sig(&pa);
+            let la = if ia.sample_rate == tapehand_wavio::SAMPLE_RATE {
+                an::loudness(sa)
+            } else {
+                notes.push(format!("{} Hz: loudness and true-peak are measured at 48 kHz only", ia.sample_rate));
+                an::Loudness::default()
+            };
+            let d = an::Diff {
+                identical: true,
+                frames_a: ia.frames,
+                frames_b: ib.frames,
+                compared_frames: ia.frames,
+                max_abs_diff: 0.0,
+                max_abs_diff_dbfs: None,
+                max_abs_diff_at: None,
+                rms_diff: 0.0,
+                rms_diff_dbfs: None,
+                differing_samples: 0,
+                changed_regions: Vec::new(),
+                regions_truncated: false,
+            };
+            return Ok(Done::read(Report {
+                same_bytes: true,
+                a: ia,
+                b: ib,
+                diff: d,
+                lufs_delta: delta(la.integrated_lufs, la.integrated_lufs),
+                lufs_a: la.integrated_lufs,
+                lufs_b: la.integrated_lufs,
+                true_peak_delta: delta(la.true_peak_dbtp, la.true_peak_dbtp),
+                true_peak_a: la.true_peak_dbtp,
+                true_peak_b: la.true_peak_dbtp,
+                notes,
+            }));
+        }
+        let (ia, wa) = read(&path_a, &a.a, sha_a)?;
+        let (ib, wb) = read(&path_b, &a.b, sha_b)?;
         if ia.sample_rate != ib.sample_rate {
             return Err(OpError::Invalid(format!("{} is {} Hz and {} is {} Hz: resample one first", a.a, ia.sample_rate, a.b, ib.sample_rate)));
         }
         let mut notes: Vec<String> = [(&a.a, &wa), (&a.b, &wb)].iter().flat_map(|(f, w)| w.notes.iter().map(move |n| format!("{f}: {n}"))).collect();
         if ia.channels != ib.channels { notes.push("one file is mono: compared as L = R".into()); }
-        let (pa, pb) = (planar(&wa), planar(&wb));
+        let (pa, pb) = (planar(wa), planar(wb));
         let (sa, sb) = (sig(&pa), sig(&pb));
         let threshold = a.threshold_db.map_or(0.0, |t| 10f64.powf(t / 20.0));
         let d = an::diff(sa, sb, threshold, a.max_regions.unwrap_or(100));
@@ -103,9 +157,8 @@ impl Op for Diff {
             notes.push(format!("{} Hz: loudness and true-peak are measured at 48 kHz only", ia.sample_rate));
             (an::Loudness::default(), an::Loudness::default())
         };
-        let delta = |x: Option<f64>, y: Option<f64>| x.zip(y).map(|(x, y)| an::round(y - x, 3));
         Ok(Done::read(Report {
-            same_bytes: ia.sha256 == ib.sha256,
+            same_bytes: false,
             a: ia,
             b: ib,
             diff: d,

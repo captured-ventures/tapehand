@@ -67,6 +67,15 @@ pub(crate) fn make_metered(ins: &Insert) -> (Box<dyn AudioEffect>, Option<Metere
 /// A built-in insert that delays the sound (compensated on a track, not on a bus).
 pub(crate) fn has_latency(kind: InsertKind) -> bool { kind == InsertKind::VoiceClean }
 
+/// Fixed variable-block latency of a built-in insert (in samples), as reported after
+/// `AudioEffect::set_variable_blocks()`.
+pub(crate) fn fixed_latency(kind: InsertKind) -> usize {
+    match kind {
+        InsertKind::VoiceClean => 2 * tapehand_engine::tapehand_core::BLOCK_FRAMES,
+        _ => 0,
+    }
+}
+
 /// The dry / wet mix of a reverb or delay, in percent (None: another kind).
 pub(crate) fn effect_mix(ins: &Insert) -> Option<f64> {
     if !matches!(ins.kind, InsertKind::Reverb | InsertKind::Delay) { return None; }
@@ -194,12 +203,14 @@ mod tests {
         }
     }
 
-    /// [has_latency] says what the effects report themselves.
+    /// [has_latency] and [fixed_latency] say what the effects report themselves.
     #[test]
     fn latency_is_known_by_kind() {
         for kind in InsertKind::BUILT_IN {
-            let fx = make_metered(&Insert { id: "x".into(), kind, plugin: None, preset: None, params: BTreeMap::new(), bypass: false }).0;
+            let mut fx = make_metered(&Insert { id: "x".into(), kind, plugin: None, preset: None, params: BTreeMap::new(), bypass: false }).0;
             assert_eq!(fx.latency_samples() > 0, has_latency(kind), "{}", kind.as_str());
+            fx.set_variable_blocks();
+            assert_eq!(fx.latency_samples() as usize, fixed_latency(kind), "{}", kind.as_str());
         }
     }
 

@@ -16,12 +16,17 @@
 //! on a return that voices and music share breaks the difference (it reacts to the sum), so there
 //! the figures are approximate.
 
+use std::collections::HashMap;
+
 use tapehand_analysis as an;
+use tapehand_engine::offline::PreMaster;
+use tapehand_engine::tapehand_core::db_to_gain;
 use tapehand_project::{Project, Role};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::render::{load, pass};
+use crate::plugins::Session;
+use crate::render::{load, pass, scale_master_cmds, Loaded, MasterCmd};
 use crate::{Ctx, OpError};
 
 /// The band `voice_band_db` looks at: the core of speech, inside the ducker's default band
@@ -76,7 +81,24 @@ fn ids(p: &Project, f: impl Fn(&tapehand_project::Track) -> bool) -> Vec<String>
 }
 
 /// Measure it (see the module docs).
+#[allow(dead_code)]
 pub(crate) fn measure(ctx: &Ctx, p: &Project) -> Result<DuckingAnalysis, OpError> {
+    p.validate()?;
+    let bad = crate::builtins::check(p);
+    if !bad.is_empty() { return Err(OpError::Invalid(format!("invalid project: {}", bad.join("; ")))); }
+    let loaded = load(ctx, p, |_| true)?;
+    measure_loaded(ctx, p, &loaded, None, &HashMap::new())
+}
+
+/// Measure ducking reusing already-[load]ed sources, an optional cached [PreMaster] stem from the
+/// main mix (avoids the full `as_is` render), and any voice VADs already computed by `analyze`.
+pub(crate) fn measure_loaded(
+    ctx: &Ctx,
+    p: &Project,
+    loaded: &Loaded,
+    pre_master: Option<(&PreMaster, &[(usize, MasterCmd)])>,
+    cached_vads: &HashMap<&str, &an::Vad>,
+) -> Result<DuckingAnalysis, OpError> {
     p.validate()?;
     let bad = crate::builtins::check(p);
     if !bad.is_empty() { return Err(OpError::Invalid(format!("invalid project: {}", bad.join("; ")))); }
@@ -88,13 +110,18 @@ pub(crate) fn measure(ctx: &Ctx, p: &Project) -> Result<DuckingAnalysis, OpError
     let mut report = DuckingAnalysis { voices, music, not_ducked, speech_s: 0.0, attenuation_db: None, voice_band_db: None };
     if report.voices.is_empty() || report.music.is_empty() { return Ok(report); }
 
-    let loaded = load(ctx, p, |_| true)?;
     // Speech, merged: the voices' regions overlap (each mic hears the others) and a sample counts once.
     let mut all: Vec<(usize, usize)> = Vec::new();
     for (t, src) in p.tracks.iter().zip(&loaded.sources).filter(|(t, _)| report.voices.contains(&t.id)) {
-        let _ = t;
         let s = src.signal();
-        let vad = an::vad(&an::frame_levels(s));
+        let owned;
+        let vad = match cached_vads.get(t.id.as_str()) {
+            Some(v) => *v,
+            None => {
+                owned = an::vad(&an::frame_levels(s));
+                &owned
+            }
+        };
         all.extend(vad.regions.iter().map(|(a, b)| an::Span::of_frames(*a, *b, s.frames())).map(|sp| (sp.start as usize, sp.end as usize)));
     }
     all.sort_unstable();
@@ -108,6 +135,7 @@ pub(crate) fn measure(ctx: &Ctx, p: &Project) -> Result<DuckingAnalysis, OpError
     report.speech_s = an::seconds(speech.iter().map(|(a, b)| (b - a) as u64).sum());
     if speech.is_empty() { return Ok(report); }
 
+    let plugins = Session::new(ctx);
     let mut as_is = p.clone();
     as_is.master.gain_db -= 24.0;
     let mut no_music = as_is.clone();
@@ -117,9 +145,15 @@ pub(crate) fn measure(ctx: &Ctx, p: &Project) -> Result<DuckingAnalysis, OpError
         if !report.music.contains(&t.id) { t.mute = true; }
         t.duck_by.clear();
     }
-    let a = pass(&as_is, &loaded, None, 0.0, None)?.out;
-    let b = pass(&no_music, &loaded, None, 0.0, None)?.out;
-    let c = pass(&music_only, &loaded, None, 0.0, None)?.out;
+    let a = match pre_master {
+        Some((pm, master_cmds)) => {
+            let g = if as_is.master.gain_db != 0.0 { db_to_gain(as_is.master.gain_db as f32) } else { 1.0 };
+            pm.render_master(g, as_is.master.mute, None, scale_master_cmds(master_cmds, 0.0)).0
+        }
+        None => pass(&as_is, loaded, &plugins, None, 0.0, None)?.out,
+    };
+    let b = pass(&no_music, loaded, &plugins, None, 0.0, None)?.out;
+    let c = pass(&music_only, loaded, &plugins, None, 0.0, None)?.out;
     let n = a.frames().min(b.frames()).min(c.frames());
     let (mut ducked, mut plain, mut ducked_mid, mut plain_mid) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
     let (mut fd, mut fp) = (Band::new(), Band::new());

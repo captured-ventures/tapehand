@@ -632,3 +632,28 @@ fn resample_to_planar_matches_resample_bit_for_bit() {
         }
     }
 }
+
+#[test]
+fn probe_file_matches_read_file_any_rate() {
+    let dir = std::env::temp_dir().join(format!("tapehand-wavio-probe-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, ch, fmt, rate) in [
+        ("m16.wav", 1u16, SampleFormat::Pcm16, 44_100u32),
+        ("s24.wav", 2, SampleFormat::Pcm24, 48_000),
+        ("sf32.wav", 2, SampleFormat::F32, 96_000),
+    ] {
+        let samples = vec![0.25f32; 1234 * ch as usize];
+        let p = dir.join(name);
+        std::fs::write(&p, wav_at_rate(ch, fmt, &samples, rate)).unwrap();
+        let h = probe_file(&p).unwrap();
+        let w = read_file_any_rate(&p).unwrap();
+        assert_eq!((h.spec, h.frames), (w.spec, w.frames()), "{name}");
+    }
+    // Truncated data chunk is still rejected by probe_file.
+    let bad = dir.join("trunc.wav");
+    let mut bytes = wav_at_rate(2, SampleFormat::Pcm16, &[0.0; 200], 48_000);
+    bytes.truncate(bytes.len() - 10);
+    std::fs::write(&bad, bytes).unwrap();
+    assert!(probe_file(&bad).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

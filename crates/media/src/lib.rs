@@ -51,6 +51,18 @@ pub const MAX_SECONDS: u64 = 6 * 3600;
 /// hours, and every second takes memory.)
 pub const MAX_SILENCE_SECONDS: u64 = 600;
 
+/// Header metadata of an audio file at its own rate (format, channels, rate, frames, and any
+/// decoder notes), obtained without decoding samples when the container carries exact lengths.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AudioInfo {
+    /// `pcm16`, `pcm24`, `f32` (WAV), `mp3`, `flac` or `aac`.
+    pub format: &'static str,
+    pub channels: u16,
+    pub sample_rate: u32,
+    pub frames: usize,
+    pub notes: Vec<String>,
+}
+
 /// A decoded file: interleaved f32 samples at the file's own rate.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Audio {
@@ -269,6 +281,46 @@ fn file_span(file: &mut File, len: u64) -> io::Result<(u64, u64)> {
         if &tag == b"TAG" { end -= 128; }
     }
     Ok((start, end))
+}
+
+/// Read an audio file's metadata (format, channels, sample rate, frame count, notes). For WAV
+/// and standard FLAC files this inspects only the headers (~64 bytes) without decoding audio;
+/// lossy formats (MP3, AAC/MP4) and non-standard FLAC streams fall back to [decode_file] so
+/// encoder delay trimming and diagnostic notes remain exact.
+pub fn probe_file(path: impl AsRef<Path>) -> Result<AudioInfo, MediaError> {
+    let path = path.as_ref();
+    let mut file = File::open(path).map_err(WavError::Io)?;
+    let len = file.metadata().map_err(WavError::Io)?.len();
+    let mut magic = [0u8; 4];
+    if len >= 4 {
+        file.read_exact(&mut magic).map_err(WavError::Io)?;
+        if &magic == b"RIFF" {
+            let h = tapehand_wavio::probe_file(path)?;
+            return Ok(AudioInfo { format: h.spec.format.name(), channels: h.spec.channels, sample_rate: h.spec.sample_rate, frames: h.frames, notes: Vec::new() });
+        }
+    }
+    let (start, end) = file_span(&mut file, len).map_err(WavError::Io)?;
+    if end.saturating_sub(start) >= 42 {
+        let mut head = [0u8; 42];
+        file.seek(SeekFrom::Start(start)).map_err(WavError::Io)?;
+        file.read_exact(&mut head).map_err(WavError::Io)?;
+        if &head[0..4] == b"fLaC" && (head[4] & 0x7F) == 0 && u32::from_be_bytes([0, head[5], head[6], head[7]]) == 34 {
+            let s = &head[8..42];
+            let sample_rate = ((s[10] as u32) << 12) | ((s[11] as u32) << 4) | ((s[12] as u32) >> 4);
+            let channels = (((s[12] >> 1) & 0x07) + 1) as u16;
+            let total_samples = (((s[13] & 0x0F) as u64) << 32) | (u32::from_be_bytes([s[14], s[15], s[16], s[17]]) as u64);
+            if (1..=2).contains(&channels)
+                && (MIN_SOURCE_RATE..=MAX_SOURCE_RATE).contains(&sample_rate)
+                && total_samples > 0
+                && total_samples <= MAX_SECONDS * sample_rate as u64
+            {
+                return Ok(AudioInfo { format: "flac", channels, sample_rate, frames: total_samples as usize, notes: Vec::new() });
+            }
+        }
+    }
+    let a = decode_file(path)?;
+    let frames = a.frames();
+    Ok(AudioInfo { format: a.format, channels: a.channels, sample_rate: a.sample_rate, frames, notes: a.notes })
 }
 
 /// Stream-decode an audio file from disk at its own rate, without loading the whole file into RAM.

@@ -5,7 +5,7 @@
 //! disjoint (none is a prefix of another), and an array that grew or shrank is one change holding
 //! the whole old and new array. Paths are RFC 6901 JSON pointers.
 
-use tapehand_project::{Patch, Project};
+use tapehand_project::{Bus, Master, Patch, Project, Timeline, Track};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
@@ -23,11 +23,36 @@ pub struct Change {
     pub after: Option<Value>,
 }
 
+/// Borrowed view of [Project] without `history`, avoiding O(N) history serialization on every
+/// write op and O(N²) work in multi-step `plan` calls.
+#[derive(Serialize)]
+struct ProjectNoHistory<'a> {
+    version: u32,
+    sample_rate: u32,
+    tracks: &'a [Track],
+    #[serde(skip_serializing_if = "slice_is_empty")]
+    buses: &'a [Bus],
+    #[serde(skip_serializing_if = "Master::is_default")]
+    master: &'a Master,
+    #[serde(skip_serializing_if = "Timeline::is_default")]
+    timeline: &'a Timeline,
+}
+
+fn slice_is_empty<T>(s: &[T]) -> bool { s.is_empty() }
+
 /// The project as JSON, without its history.
 pub fn project_value(p: &Project) -> Value {
-    let mut v = serde_json::to_value(p).expect("a project serializes");
-    if let Some(o) = v.as_object_mut() { o.remove("history"); }
-    v
+    // Exhaustive destructure so adding a field to Project fails to compile until mirrored here.
+    let Project { version, sample_rate, tracks, buses, master, timeline, history: _ } = p;
+    serde_json::to_value(ProjectNoHistory {
+        version: *version,
+        sample_rate: *sample_rate,
+        tracks,
+        buses,
+        master,
+        timeline,
+    })
+    .expect("a project serializes")
 }
 
 fn escape(token: &str) -> String { token.replace('~', "~0").replace('/', "~1") }
@@ -123,5 +148,20 @@ mod tests {
         // a path that is gone
         let mut w = json!({});
         assert!(apply_patches(&mut w, &undo_patches(&d)).is_err());
+    }
+
+    #[test]
+    fn project_value_matches_full_serialization_without_history() {
+        let mut p = Project::new();
+        p.history.push(tapehand_project::HistoryEntry { op: "set".into(), args: json!({}), undo: Vec::new() });
+        let expected = |proj: &Project| {
+            let mut v = serde_json::to_value(proj).unwrap();
+            v.as_object_mut().unwrap().remove("history");
+            v
+        };
+        assert_eq!(project_value(&p), expected(&p));
+        p.master.gain_db = -3.0;
+        p.timeline.crossfade_ms = 20.0;
+        assert_eq!(project_value(&p), expected(&p));
     }
 }

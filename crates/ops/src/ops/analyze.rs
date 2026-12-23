@@ -139,8 +139,11 @@ impl Op for Analyze {
             m
         };
         let sel = signals::select(p, a.tracks.as_deref(), |_| true)?;
-        let loaded = crate::render::load(ctx, p, |t| sel.iter().any(|&i| p.tracks[i].id == t.id))?;
-        let mut notes = loaded.notes.clone();
+        let want_buses = a.buses && !p.buses.is_empty();
+        let need_all = a.master || want_buses || a.ducking;
+        let loaded = crate::render::load(ctx, p, |t| need_all || sel.iter().any(|&i| p.tracks[i].id == t.id))?;
+        let mut notes = loaded.notes_for(&sel);
+        let post_plugins = crate::plugins::Session::new(ctx);
         let mut tracks = Vec::new();
         let mut voices: Vec<(String, Vec<f64>, an::Vad)> = Vec::new();
         for &i in &sel {
@@ -149,7 +152,7 @@ impl Op for Analyze {
             let (source, levels, vad) = measure(src.signal());
             let mut gain_reduction = Vec::new();
             let post_insert = if a.post_insert {
-                let (pi, taken) = signals::through_inserts(&loaded.plugins, t, src)?;
+                let (pi, taken) = signals::through_inserts(&post_plugins, t, src)?;
                 gain_reduction = taken;
                 Some(measure(pi.signal()).0)
             } else {
@@ -158,12 +161,12 @@ impl Op for Analyze {
             if t.role == Role::Voice { voices.push((t.id.clone(), levels, vad)); }
             tracks.push(TrackAnalysis { id: t.id.clone(), role: t.role, channels: if src.r.is_some() { 2 } else { 1 }, source, post_insert, gain_reduction });
         }
-        let ran = loaded.plugins.notes();
+        let ran = post_plugins.notes();
         let mut crosstalk = Vec::new();
         for (fi, (from, fl, fv)) in voices.iter().enumerate() {
-            for (ti, (to, tl, _)) in voices.iter().enumerate() {
+            for (ti, (to, tl, tv)) in voices.iter().enumerate() {
                 if fi == ti { continue; }
-                let b = an::bleed(fl, fv, tl, an::noise_floor(tl));
+                let b = an::bleed(fl, fv, tl, tv.floor_db);
                 crosstalk.push(Crosstalk {
                     from: from.clone(),
                     to: to.clone(),
@@ -174,25 +177,41 @@ impl Op for Analyze {
                 });
             }
         }
+        let mut pre_master = None;
+        let mut master_cmds = Vec::new();
+        let mut captured_buses = None;
         let master = if a.master {
-            let mut mx = crate::render::mix(ctx, p, None)?;
-            let s = Signal::stereo(&mx.out.left, &mx.out.right);
-            if let Some(l) = mx.loudness.as_mut() { l.finish(s); }
+            let mut mx = crate::render::mix_loaded(ctx, p, &loaded, None, a.ducking, want_buses)?;
+            let analysis = measure(Signal::stereo(&mx.out.left, &mx.out.right)).0;
+            drop(mx.out);
+            if let Some(l) = mx.loudness.as_mut() {
+                l.finish_with(analysis.loudness.integrated_lufs, analysis.loudness.true_peak_dbtp);
+            }
             for n in mx.notes { if !notes.contains(&n) { notes.push(n); } }
-            Some(MasterAnalysis { analysis: measure(s).0, normalization: mx.loudness })
+            pre_master = mx.pre_master;
+            master_cmds = mx.master_cmds;
+            if want_buses && mx.bus_outs.len() == p.buses.len() {
+                captured_buses = Some(mx.bus_outs);
+            }
+            Some(MasterAnalysis { analysis, normalization: mx.loudness })
         } else {
             None
         };
         for n in ran { if !notes.contains(&n) { notes.push(n); } }
-        let buses = if a.buses && !p.buses.is_empty() {
+        let buses = if want_buses {
             p.validate()?;
-            let every = crate::render::load(ctx, p, |_| true)?;
-            crate::buses::measure(p, &every, |s| measure(s).0)?
+            crate::buses::measure(ctx, p, &loaded, captured_buses, |s| measure(s).0)?
         } else {
             if a.buses { notes.push("the project has no buses".into()); }
             Vec::new()
         };
-        let ducking = if a.ducking { Some(crate::ducking::measure(ctx, p)?) } else { None };
+        let ducking = if a.ducking {
+            let cached_vads: std::collections::HashMap<&str, &an::Vad> = voices.iter().map(|(id, _, v)| (id.as_str(), v)).collect();
+            let pm = pre_master.as_ref().map(|pm| (pm, master_cmds.as_slice()));
+            Some(crate::ducking::measure_loaded(ctx, p, &loaded, pm, &cached_vads)?)
+        } else {
+            None
+        };
         let mut files = Vec::new();
         for f in &a.files {
             if f.trim().is_empty() { return Err(OpError::Usage("files: an empty path".into())); }

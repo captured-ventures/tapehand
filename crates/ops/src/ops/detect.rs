@@ -351,21 +351,22 @@ impl Op for Detect {
         };
         let ids: Vec<String> = sel.iter().map(|&i| p.tracks[i].id.clone()).collect();
         let mut notes = Vec::new();
-        let loaded = crate::render::load(ctx, p, |t| ids.contains(&t.id))?;
-        notes.extend(loaded.notes.iter().cloned());
+        let use_master = a.master && a.kind != DetectKind::Overlap;
+        if a.master && !use_master { notes.push("overlap looks at tracks only: master ignored".into()); }
+        let loaded = crate::render::load(ctx, p, |t| use_master || ids.contains(&t.id))?;
+        notes.extend(loaded.notes_for(&sel));
         let edits = &loaded.edits;
+        let plugins = crate::plugins::Session::new(ctx);
         let sources: Vec<Source> = sel
             .iter()
             .map(|&i| match a.signal {
                 SignalKind::Source => Ok(loaded.sources[i].clone()),
-                SignalKind::PostInsert => signals::post_insert(&loaded.plugins, &p.tracks[i], &loaded.sources[i]),
+                SignalKind::PostInsert => signals::post_insert(&plugins, &p.tracks[i], &loaded.sources[i]),
             })
             .collect::<Result<_, _>>()?;
-        notes.extend(loaded.plugins.notes());
-        let use_master = a.master && a.kind != DetectKind::Overlap;
-        if a.master && !use_master { notes.push("overlap looks at tracks only: master ignored".into()); }
+        notes.extend(plugins.notes());
         let master: Option<Source> = if use_master {
-            let mx = crate::render::mix(ctx, p, None)?;
+            let mx = crate::render::mix_loaded(ctx, p, &loaded, None, false, false)?;
             if !mx.plugins.is_empty() && !notes.iter().any(|n| n == crate::plugins::RAN) { notes.push(crate::plugins::RAN.into()); }
             Some(Source::from_vecs(mx.out.left, Some(mx.out.right)))
         } else {
@@ -416,8 +417,8 @@ impl Op for Detect {
                     for j in i + 1..lv.len() {
                         let (la, va) = &lv[i];
                         let (lb, vb) = &lv[j];
-                        let ab = an::bleed(la, va, lb, an::noise_floor(lb));
-                        let ba = an::bleed(lb, vb, la, an::noise_floor(la));
+                        let ab = an::bleed(la, va, lb, vb.floor_db);
+                        let ba = an::bleed(lb, vb, la, va.floor_db);
                         let len = sources[i].frames().max(sources[j].frames());
                         for o in an::overlap(la, va, lb, vb, ab.detected.then_some(ab.level_db).flatten(), ba.detected.then_some(ba.level_db).flatten(), ms_frames(min)) {
                             let span = Span::of_frames(o.frames.0, o.frames.1, len);

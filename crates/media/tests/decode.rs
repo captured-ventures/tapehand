@@ -159,3 +159,18 @@ fn hostile_input_never_panics() {
     }
     println!("{ok} read, {refused} refused");
 }
+
+#[test]
+fn probe_file_matches_decode_file() {
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    for name in ["stereo48.flac", "stereo48.mp3", "untagged.mp3", "stereo48.m4a", "stream.aac", "video.mp4"] {
+        let p = base.join(name);
+        let info = tapehand_media::probe_file(&p).unwrap();
+        let dec = tapehand_media::decode_file(&p).unwrap();
+        assert_eq!(
+            (info.format, info.channels, info.sample_rate, info.frames, &info.notes),
+            (dec.format, dec.channels, dec.sample_rate, dec.frames(), &dec.notes),
+            "{name}"
+        );
+    }
+}

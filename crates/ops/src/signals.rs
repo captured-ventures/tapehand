@@ -160,7 +160,7 @@ pub(crate) fn analyze(s: Signal, max_regions: usize) -> (SignalAnalysis, Vec<f64
         duration_s: an::seconds(n as u64),
         loudness: an::loudness(s),
         stats: an::stats(s),
-        noise_floor_dbfs: an::noise_floor(&levels).map(|v| an::round(v, 3)),
+        noise_floor_dbfs: vad.floor_db.map(|v| an::round(v, 3)),
         activity: Activity {
             on_threshold_dbfs: vad.on_db.map(|v| an::round(v, 3)),
             active_s: an::seconds(active),

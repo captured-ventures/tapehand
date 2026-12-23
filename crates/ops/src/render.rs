@@ -43,7 +43,7 @@ use std::sync::Arc;
 
 use tapehand_analysis::Signal;
 use tapehand_engine::tapehand_core::db_to_gain;
-use tapehand_engine::offline::{BufferSource, Rendered, Renderer};
+use tapehand_engine::offline::{BufferSource, PreMaster, Rendered, Renderer};
 use tapehand_engine::{BusId, ChannelId, Command, InputMode, SendTap};
 use tapehand_project::{resolve, Clip, Mono, Project, Tap, Track, MAX_CLIP_END};
 use tapehand_timeline::clips::{Loop, Placed};
@@ -238,15 +238,24 @@ pub struct LoudnessReport {
 }
 
 impl LoudnessReport {
-    /// Fill in the achieved values and pass / fail from the final output (when applied).
-    pub(crate) fn finish(&mut self, s: Signal) {
+    /// Fill in the achieved values and pass / fail from already-rounded measurements (when applied).
+    pub(crate) fn finish_with(&mut self, achieved_lufs: Option<f64>, achieved_true_peak_dbtp: Option<f64>) {
         if !self.applied { return; }
-        self.achieved_lufs = tapehand_analysis::integrated_lufs(s).map(|v| tapehand_analysis::round(v, 3));
-        self.achieved_true_peak_dbtp = tapehand_analysis::amp_db(tapehand_analysis::true_peak(s) as f64).map(|v| tapehand_analysis::round(v, 3));
+        self.achieved_lufs = achieved_lufs;
+        self.achieved_true_peak_dbtp = achieved_true_peak_dbtp;
         self.lufs_ok = self.achieved_lufs.is_some_and(|a| (a - self.target_lufs).abs() <= LOUDNESS_TOLERANCE_LU);
         // digital silence has no true peak: under any ceiling
         self.true_peak_ok = self.achieved_true_peak_dbtp.is_none_or(|t| t <= self.true_peak_dbtp);
         self.pass = self.lufs_ok && self.true_peak_ok;
+    }
+
+    /// Fill in the achieved values and pass / fail from the final output (when applied), reusing
+    /// an already-computed unrounded integrated LUFS reading when the samples were not quantized.
+    pub(crate) fn finish_with_raw_lufs(&mut self, s: Signal, raw_lufs: Option<Option<f64>>) {
+        if !self.applied { return; }
+        let lufs = raw_lufs.unwrap_or_else(|| tapehand_analysis::integrated_lufs(s)).map(|v| tapehand_analysis::round(v, 3));
+        let tp = tapehand_analysis::amp_db(tapehand_analysis::true_peak(s) as f64).map(|v| tapehand_analysis::round(v, 3));
+        self.finish_with(lufs, tp);
     }
 }
 
@@ -255,8 +264,6 @@ pub(crate) fn wav_err(what: &str, path: &Path, e: impl Into<MediaError>) -> OpEr
     let m = format!("{what} {}: {e}", path.display());
     if matches!(&e, MediaError::Wav(w) if w.is_io()) { OpError::Io(m) } else { OpError::Invalid(m) }
 }
-
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String { Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect() }
 
 /// Stream-hash a file in 64 KiB chunks without loading it into memory.
 pub(crate) fn sha256_file(path: &Path) -> io::Result<String> {
@@ -320,17 +327,24 @@ impl Source {
     pub fn frames(&self) -> usize { self.l.len() }
 }
 
-/// The project's tracks loaded, resampled and edited, in project order.
+/// The project's tracks loaded, resampled and edited, in project order. Immutable and shared
+/// across `analyze`, `mix_loaded`, `buses`, `ducking` and `detect` without re-reading disk.
 pub(crate) struct Loaded {
     pub sources: Vec<Source>,
     pub tracks: Vec<TrackReport>,
-    pub notes: Vec<String>,
+    /// Notes per track (same length as `project.tracks`; empty for tracks not loaded).
+    pub track_notes: Vec<Vec<String>>,
     pub edits: EditList,
     pub crossfade: usize,
     /// Frames to render after the longest loaded track.
     pub tail: usize,
-    /// Makes the effects, plugins among them.
-    pub plugins: Session,
+}
+
+impl Loaded {
+    pub fn all_notes(&self) -> Vec<String> { self.track_notes.iter().flatten().cloned().collect() }
+    pub fn notes_for(&self, indices: &[usize]) -> Vec<String> {
+        indices.iter().flat_map(|&i| self.track_notes[i].iter().cloned()).collect()
+    }
 }
 
 /// Where the program ends on the pre-edit timeline, when its length is fixed.
@@ -487,21 +501,58 @@ fn load_track(dir: &Path, project: &Project, edits: &EditList, crossfade: usize,
 /// selected are empty.
 pub(crate) fn load(ctx: &Ctx, project: &Project, want: impl Fn(&Track) -> bool) -> Result<Loaded, OpError> {
     let (edits, crossfade) = edit_list(project);
-    let mut loaded = Loaded { sources: Vec::new(), tracks: Vec::new(), notes: Vec::new(), edits, crossfade, tail: 0, plugins: Session::new(ctx) };
+    let mut loaded = Loaded {
+        sources: Vec::with_capacity(project.tracks.len()),
+        tracks: Vec::new(),
+        track_notes: Vec::with_capacity(project.tracks.len()),
+        edits,
+        crossfade,
+        tail: 0,
+    };
     for t in &project.tracks {
         if !want(t) {
             loaded.sources.push(Source::empty());
+            loaded.track_notes.push(Vec::new());
             continue;
         }
-        let (src, rep) = load_track(&ctx.dir, project, &loaded.edits, crossfade, t, &mut loaded.notes)?;
+        let mut tnotes = Vec::new();
+        let (src, rep) = load_track(&ctx.dir, project, &loaded.edits, crossfade, t, &mut tnotes)?;
         loaded.sources.push(src);
         loaded.tracks.push(rep);
+        loaded.track_notes.push(tnotes);
     }
     loaded.tail = match project.timeline.length {
         Some(n) => (n as usize).saturating_sub(loaded.sources.iter().map(Source::frames).max().unwrap_or(0)),
         None => ms_to_samples(project.master.tail_ms),
     };
     Ok(loaded)
+}
+
+/// A compiled STREAM master automation command (unscaled by loudness gain offset), replayable on
+/// a captured [PreMaster] stem.
+#[derive(Clone, Copy)]
+pub(crate) enum MasterCmd {
+    Gain(f32),
+    Mute(bool),
+    Glide { target: f32, frames: u32 },
+}
+
+pub(crate) fn scale_master_cmds(cmds: &[(usize, MasterCmd)], gain_offset_db: f64) -> Vec<(usize, Command)> {
+    let k = (gain_offset_db != 0.0).then(|| db_to_gain(gain_offset_db as f32));
+    cmds.iter()
+        .map(|&(at, c)| {
+            let cmd = match c {
+                MasterCmd::Gain(g) => Command::MasterGain(match k { Some(k) => g * k, None => g }),
+                MasterCmd::Mute(m) => Command::MasterMute(m),
+                MasterCmd::Glide { target, frames } => Command::BusGlide {
+                    bus: BusId::STREAM,
+                    target: match k { Some(k) => target * k, None => target },
+                    frames,
+                },
+            };
+            (at, cmd)
+        })
+        .collect()
 }
 
 /// One engine pass's extra outputs.
@@ -512,21 +563,51 @@ pub(crate) struct Pass {
     ducking: DuckingReport,
 }
 
-/// Render the project once: `gain_offset_db` on the master (static and automation), the
-/// limiter at `limiter` dBTP when given.
-pub(crate) fn pass(project: &Project, loaded: &Loaded, out_bus: Option<usize>, gain_offset_db: f64, limiter: Option<f64>) -> Result<Pass, OpError> {
+/// Configure an offline [Renderer] for `project`, skipping sample reads and built-in insert DSP
+/// on statically muted non-plugin tracks while preserving render length and latency compensation.
+fn build_renderer(
+    project: &Project,
+    loaded: &Loaded,
+    plugins: &Session,
+    out_bus: Option<usize>,
+    gain_offset_db: f64,
+    limiter: Option<f64>,
+) -> Result<(Renderer, DuckingReport, Vec<(usize, MasterCmd)>), OpError> {
     let mut r = Renderer::new();
     let engine_err = |id: &str, e: tapehand_engine::offline::RenderError| OpError::Invalid(format!("track {id:?}: {e}"));
+    // Tracks referenced by any automation entry cannot have their DSP skipped even if initially muted.
+    let auto_tracks: BTreeSet<String> = project
+        .timeline
+        .automation
+        .iter()
+        .filter_map(|a| tapehand_addr::Address::parse_public(&a.target).ok())
+        .filter_map(|addr| match addr.ch {
+            Some(tapehand_addr::ChRef::Track(id)) => Some(id),
+            _ => None,
+        })
+        .collect();
     let mut ids: HashMap<String, ChannelId> = HashMap::new();
     for (t, src) in project.tracks.iter().zip(&loaded.sources) {
-        let buf = src.buffer().map_err(|e| OpError::Invalid(format!("track {:?}: {}: {e}", t.id, t.file)))?;
+        let skip_dsp = t.mute
+            && !auto_tracks.contains(&t.id)
+            && !t.inserts.iter().any(|i| !i.bypass && i.kind.is_plugin());
+        let buf = if skip_dsp {
+            BufferSource::silent(src.frames())
+        } else {
+            src.buffer().map_err(|e| OpError::Invalid(format!("track {:?}: {}: {e}", t.id, t.file)))?
+        };
         let ch = r.add_track(buf).map_err(|e| engine_err(&t.id, e))?;
         let setup = r.set_gain_db(ch, t.gain_db as f32).and_then(|_| r.set_pan(ch, t.pan as f32)).and_then(|_| r.set_mute(ch, t.mute));
         setup.map_err(|e| engine_err(&t.id, e))?;
         if let Some(m) = input_mode(t.mono) { r.apply(Command::SetInputMode(ch, m)).map_err(|e| engine_err(&t.id, e))?; }
-        for (i, ins) in t.inserts.iter().enumerate() {
-            r.apply(Command::InsertEffect(ch, i, loaded.plugins.make(On::Track(&t.id), ins)?.0)).map_err(|e| engine_err(&t.id, e))?;
-            if ins.bypass { r.apply(Command::SetEffectBypass(ch, i, true)).map_err(|e| engine_err(&t.id, e))?; }
+        if skip_dsp {
+            let lat: usize = t.inserts.iter().map(|ins| crate::builtins::fixed_latency(ins.kind)).sum();
+            if lat > 0 { r.min_track_latency(lat).map_err(|e| engine_err(&t.id, e))?; }
+        } else {
+            for (i, ins) in t.inserts.iter().enumerate() {
+                r.apply(Command::InsertEffect(ch, i, plugins.make(On::Track(&t.id), ins)?.0)).map_err(|e| engine_err(&t.id, e))?;
+                if ins.bypass { r.apply(Command::SetEffectBypass(ch, i, true)).map_err(|e| engine_err(&t.id, e))?; }
+            }
         }
         ids.insert(t.id.clone(), ch);
     }
@@ -536,7 +617,7 @@ pub(crate) fn pass(project: &Project, loaded: &Loaded, out_bus: Option<usize>, g
         let id = BusId(i as u8 + 1);
         let mut cmds = vec![Command::SetBusActive(id, true), Command::SetBusGain(id, db_to_gain(b.gain_db as f32)), Command::SetBusMute(id, b.mute)];
         for (j, ins) in b.inserts.iter().enumerate() {
-            cmds.push(Command::InsertBusEffect(id, j, loaded.plugins.make(On::Bus(&b.id), ins)?.0));
+            cmds.push(Command::InsertBusEffect(id, j, plugins.make(On::Bus(&b.id), ins)?.0));
             if ins.bypass { cmds.push(Command::SetBusEffectBypass(id, j, true)); }
         }
         // A return is part of the main mix: what ducked tracks send to it is ducked as they are.
@@ -597,12 +678,21 @@ pub(crate) fn pass(project: &Project, loaded: &Loaded, out_bus: Option<usize>, g
 
     // Automation: every problem at once, like project validation.
     let mut bad = Vec::new();
+    let mut master_cmds = Vec::new();
     for (i, a) in project.timeline.automation.iter().enumerate() {
         match crate::automation::compile(a, &ids) {
             Ok((at, _)) if at >= r.frames() => bad.push(format!(
                 "timeline.automation[{i}].at: {at} is past the end of the render ({} frames after edits)", r.frames()
             )),
             Ok((at, cmd)) => {
+                match &cmd {
+                    Command::MasterGain(g) => master_cmds.push((at, MasterCmd::Gain(*g))),
+                    Command::MasterMute(m) => master_cmds.push((at, MasterCmd::Mute(*m))),
+                    Command::BusGlide { bus, target, frames } if *bus == BusId::STREAM => {
+                        master_cmds.push((at, MasterCmd::Glide { target: *target, frames: *frames }));
+                    }
+                    _ => {}
+                }
                 let cmd = match (k, cmd) {
                     (Some(k), Command::MasterGain(g)) => Command::MasterGain(g * k),
                     (Some(k), Command::BusGlide { bus, target, frames }) if bus == BusId::STREAM => Command::BusGlide { bus, target: target * k, frames },
@@ -614,9 +704,34 @@ pub(crate) fn pass(project: &Project, loaded: &Loaded, out_bus: Option<usize>, g
         }
     }
     if !bad.is_empty() { return Err(OpError::Invalid(format!("invalid project: {}", bad.join("; ")))); }
+    Ok((r, ducking, master_cmds))
+}
+
+/// Render the project once: `gain_offset_db` on the master (static and automation), the
+/// limiter at `limiter` dBTP when given.
+pub(crate) fn pass(project: &Project, loaded: &Loaded, plugins: &Session, out_bus: Option<usize>, gain_offset_db: f64, limiter: Option<f64>) -> Result<Pass, OpError> {
+    let (mut r, ducking, _) = build_renderer(project, loaded, plugins, out_bus, gain_offset_db, limiter)?;
     let out = r.render();
-    loaded.plugins.check()?;
+    plugins.check()?;
     Ok(Pass { out, clipped: r.clipped_samples(), latency: r.latency(), ducking })
+}
+
+/// Render the main mix both without return buses (`dry`) and with them (`wet`) in a single pass.
+pub(crate) fn pass_dry_and_wet(project: &Project, loaded: &Loaded, plugins: &Session) -> Result<(Rendered, Rendered), OpError> {
+    let (mut r, _, _) = build_renderer(project, loaded, plugins, None, 0.0, None)?;
+    let pair = r.render_dry_and_wet();
+    plugins.check()?;
+    Ok(pair)
+}
+
+/// Capture every project bus's output in a single engine pass.
+pub(crate) fn pass_buses(project: &Project, loaded: &Loaded, plugins: &Session) -> Result<Vec<Rendered>, OpError> {
+    let bus_ids: Vec<BusId> = (0..project.buses.len()).map(|i| BusId(i as u8 + 1)).collect();
+    if bus_ids.is_empty() { return Ok(Vec::new()); }
+    let (mut r, _, _) = build_renderer(project, loaded, plugins, None, 0.0, None)?;
+    let (_, outs) = r.render_with_captures(false, 0, &bus_ids, |_, _| {});
+    plugins.check()?;
+    Ok(outs)
 }
 
 pub(crate) fn input_mode(m: Mono) -> Option<InputMode> {
@@ -642,6 +757,13 @@ pub(crate) struct Mixed {
     /// Achieved values and pass / fail not filled in yet (they are measured on the file).
     pub loudness: Option<LoudnessReport>,
     pub plugins: Vec<PluginUse>,
+    /// Unrounded integrated LUFS of the final f32 mix when loudness pass 2 already computed it.
+    pub final_lufs: Option<Option<f64>>,
+    /// Captured pre-master stream and compiled master commands (when requested by `analyze --ducking`).
+    pub pre_master: Option<PreMaster>,
+    pub master_cmds: Vec<(usize, MasterCmd)>,
+    /// Captured per-bus outputs (when requested by `analyze --buses`).
+    pub bus_outs: Vec<Rendered>,
 }
 
 /// Still heard at the end: over the last 20 ms, louder than this.
@@ -653,14 +775,14 @@ const RING_MISSED_S: f64 = 0.05;
 
 /// A note when the render ends while a reverb or delay is still sounding. `out` is the mix
 /// (`out_bus`: that bus).
-fn cut_ring(project: &Project, loaded: &Loaded, out: &Rendered, out_bus: Option<usize>) -> Option<String> {
+fn cut_ring(project: &Project, loaded: &Loaded, plugins: &Session, out: &Rendered, out_bus: Option<usize>) -> Option<String> {
     let n = out.frames();
     let last = Signal::stereo(&out.left, &out.right).slice(n.saturating_sub(960), n);
     if tapehand_analysis::stats(last).rms_dbfs.is_none_or(|l| l < RING_HEARD_DBFS) { return None; }
     let mut over = 0.0f64; // seconds past the end
     let mut guessed = false;
     let mut who: Vec<String> = Vec::new();
-    let ring = |on: On, chain: &[tapehand_project::Insert]| chain.iter().map(|i| loaded.plugins.ring(on, i))
+    let ring = |on: On, chain: &[tapehand_project::Insert]| chain.iter().map(|i| plugins.ring(on, i))
         .fold(Ring::default(), |a, b| Ring { seconds: a.seconds + b.seconds, guess: a.guess || b.guess });
     for (t, src) in project.tracks.iter().zip(&loaded.sources).filter(|(t, s)| !t.mute && s.frames() > 0) {
         // from its last sound, not the silence a file may end in
@@ -700,19 +822,42 @@ pub(crate) fn mix(ctx: &Ctx, project: &Project, bus: Option<&str>) -> Result<Mix
     project.validate()?;
     let bad = crate::builtins::check(project);
     if !bad.is_empty() { return Err(OpError::Invalid(format!("invalid project: {}", bad.join("; ")))); }
+    let loaded = load(ctx, project, |_| true)?;
+    mix_loaded(ctx, project, &loaded, bus, false, false)
+}
+
+/// Mix an already-[load]ed project, optionally also retaining the pre-master stem (for
+/// `analyze --ducking`) and capturing all project buses' outputs (for `analyze --buses`) in the
+/// same pass.
+pub(crate) fn mix_loaded(
+    ctx: &Ctx,
+    project: &Project,
+    loaded: &Loaded,
+    bus: Option<&str>,
+    keep_pre_master: bool,
+    capture_buses: bool,
+) -> Result<Mixed, OpError> {
+    project.validate()?;
+    let bad = crate::builtins::check(project);
+    if !bad.is_empty() { return Err(OpError::Invalid(format!("invalid project: {}", bad.join("; ")))); }
     let out_bus = match bus {
         None | Some("main") => None,
         Some(b) => Some(project.buses.iter().position(|x| x.id == b).ok_or_else(|| {
             OpError::Invalid(format!("no bus {b:?} in this project (buses: {})", project.buses.iter().map(|x| x.id.as_str()).collect::<Vec<_>>().join(", ")))
         })?),
     };
-    let loaded = load(ctx, project, |_| true)?;
-    let mut notes = loaded.notes.clone();
+    let plugins = Session::new(ctx);
+    let mut notes = loaded.all_notes();
     let m = &project.master;
     if project.timeline.length.is_some() && m.tail_ms > 0.0 { notes.push("the program length is fixed, so tail_ms adds nothing".into()); }
     let user_limiter = m.limiter.as_ref().map(|l| l.ceiling_dbtp);
     if user_limiter.is_some() && out_bus.is_some() { notes.push("the master limiter is on the main mix only, not on buses".into()); }
     let user_limiter = user_limiter.filter(|_| out_bus.is_none());
+    let bus_ids: Vec<BusId> = if capture_buses && out_bus.is_none() {
+        (0..project.buses.len()).map(|i| BusId(i as u8 + 1)).collect()
+    } else {
+        Vec::new()
+    };
 
     let target = m.loudness.as_ref();
     let mut loudness = target.map(|l| LoudnessReport {
@@ -731,27 +876,49 @@ pub(crate) fn mix(ctx: &Ctx, project: &Project, bus: Option<&str>) -> Result<Mix
         renders: 1,
         note: None,
     });
+    let mut pre_master: Option<PreMaster> = None;
+    let mut master_cmds: Vec<(usize, MasterCmd)> = Vec::new();
+    let mut bus_outs: Vec<Rendered> = Vec::new();
+    let mut final_lufs: Option<Option<f64>> = None;
+
+    let master_gain_for = |offset_db: f64| -> f32 {
+        let k = (offset_db != 0.0).then(|| db_to_gain(offset_db as f32));
+        if m.gain_db != 0.0 || k.is_some() {
+            db_to_gain(m.gain_db as f32) * k.unwrap_or(1.0)
+        } else {
+            1.0
+        }
+    };
+
     let (final_pass, limiter) = match (target, loudness.as_mut()) {
         (Some(l), Some(rep)) if out_bus.is_none() => {
-            // 1. measure, without the limiter
-            let p1 = pass(project, &loaded, None, 0.0, None)?;
-            let i1 = tapehand_analysis::integrated_lufs(Signal::stereo(&p1.out.left, &p1.out.right));
+            // 1. Measure without the limiter, streaming output blocks straight into the R128
+            // meter while capturing the pre-master stem (plus LIM_LATENCY trailing frames) so
+            // passes 2 and 3 replay only the master stage bit-identically.
+            let (mut r, ducking, cmds) = build_renderer(project, loaded, &plugins, None, 0.0, None)?;
+            let mut meter = tapehand_analysis::IntegratedMeter::new();
+            let (pre, captured_buses) = r.render_with_captures(true, tapehand_engine::loudness::LIM_LATENCY, &bus_ids, |bl, br| {
+                meter.push(bl, br);
+            });
+            plugins.check()?;
+            let pre = pre.expect("pre_master requested");
+            bus_outs = captured_buses;
+            master_cmds = cmds;
+            let i1 = meter.finish();
             rep.measured_lufs = i1.map(|v| tapehand_analysis::round(v, 3));
-            match i1 {
+            let res = match i1 {
                 None => {
                     rep.note = Some("nothing above the -70 LUFS gate to measure: rendered without loudness normalization".into());
-                    // pass 1 is the render, unless the project's own limiter must be on
                     rep.renders = if user_limiter.is_some() { 2 } else { 1 };
-                    let p = if user_limiter.is_some() {
-                        drop(p1);
-                        pass(project, &loaded, None, 0.0, user_limiter)?
-                    } else {
-                        p1
-                    };
-                    (p, user_limiter)
+                    let (out, clipped, latency) = pre.render_master(
+                        master_gain_for(0.0),
+                        m.mute,
+                        user_limiter.map(|c| c as f32),
+                        scale_master_cmds(&master_cmds, 0.0),
+                    );
+                    (Pass { out, clipped, latency, ducking }, user_limiter)
                 }
                 Some(i1) => {
-                    drop(p1);
                     let want = user_limiter.map_or(l.true_peak_dbtp, |c| c.min(l.true_peak_dbtp));
                     let ceiling = want.clamp(tapehand_engine::loudness::LIM_CEILING_MIN_DBTP as f64, tapehand_engine::loudness::LIM_CEILING_MAX_DBTP as f64);
                     let mut why = Vec::new();
@@ -760,40 +927,70 @@ pub(crate) fn mix(ctx: &Ctx, project: &Project, bus: Option<&str>) -> Result<Mix
                     let clamp = |g: f64| g.clamp(-MAX_LOUDNESS_GAIN_DB, MAX_LOUDNESS_GAIN_DB);
                     let mut gain = clamp(l.target_lufs - i1);
                     if gain.abs() == MAX_LOUDNESS_GAIN_DB { why.push(format!("gain clamped to {gain} dB")); }
-                    // 2. apply the gain, limit, measure
-                    let mut p = pass(project, &loaded, None, gain, Some(ceiling))?;
+                    // 2. Apply the gain and limiter on the cached pre-master stem, then measure.
+                    let (mut out, mut clipped, mut latency) = pre.render_master(
+                        master_gain_for(gain),
+                        m.mute,
+                        Some(ceiling as f32),
+                        scale_master_cmds(&master_cmds, gain),
+                    );
                     rep.renders = 2;
-                    let i2 = tapehand_analysis::integrated_lufs(Signal::stereo(&p.out.left, &p.out.right));
-                    // 3. one correction when the limiter (or a clipped pass 1) moved it
+                    let i2 = tapehand_analysis::integrated_lufs(Signal::stereo(&out.left, &out.right));
+                    final_lufs = Some(i2);
+                    // 3. One correction pass when the limiter (or a clipped pass 1) moved it.
                     if let Some(i2) = i2.filter(|v| (l.target_lufs - v).abs() > CORRECTION_LU) {
                         let g = clamp(gain + (l.target_lufs - i2));
                         if g != gain {
-                            drop(p);
+                            drop(out);
                             gain = g;
-                            p = pass(project, &loaded, None, gain, Some(ceiling))?;
+                            (out, clipped, latency) = pre.render_master(
+                                master_gain_for(gain),
+                                m.mute,
+                                Some(ceiling as f32),
+                                scale_master_cmds(&master_cmds, gain),
+                            );
                             rep.renders = 3;
+                            final_lufs = None;
                         }
                     }
                     rep.applied = true;
                     rep.gain_db = tapehand_analysis::round(gain, 3);
                     rep.limiter_ceiling_dbtp = Some(ceiling);
                     if !why.is_empty() { rep.note = Some(why.join("; ")); }
-                    (p, Some(ceiling))
+                    (Pass { out, clipped, latency, ducking }, Some(ceiling))
                 }
-            }
+            };
+            if keep_pre_master { pre_master = Some(pre); }
+            res
         }
         (_, Some(rep)) => {
             rep.note = Some("the loudness target applies to the main mix only (not applied to a bus render)".into());
-            (pass(project, &loaded, out_bus, 0.0, user_limiter)?, user_limiter)
+            (pass(project, loaded, &plugins, out_bus, 0.0, user_limiter)?, user_limiter)
         }
-        _ => (pass(project, &loaded, out_bus, 0.0, user_limiter)?, user_limiter),
+        _ => {
+            if out_bus.is_none() && (keep_pre_master || !bus_ids.is_empty()) {
+                let (mut r, ducking, cmds) = build_renderer(project, loaded, &plugins, None, 0.0, user_limiter)?;
+                let mut out = Rendered { left: Vec::with_capacity(r.frames()), right: Vec::with_capacity(r.frames()) };
+                let (pre, captured_buses) = r.render_with_captures(keep_pre_master, 0, &bus_ids, |bl, br| {
+                    out.left.extend_from_slice(bl);
+                    out.right.extend_from_slice(br);
+                });
+                plugins.check()?;
+                pre_master = pre;
+                master_cmds = cmds;
+                bus_outs = captured_buses;
+                (Pass { out, clipped: r.clipped_samples(), latency: r.latency(), ducking }, user_limiter)
+            } else {
+                (pass(project, loaded, &plugins, out_bus, 0.0, user_limiter)?, user_limiter)
+            }
+        }
     };
-    if out_bus.is_none() { notes.extend(crate::buses::notes(project, &loaded.plugins)); }
-    notes.extend(cut_ring(project, &loaded, &final_pass.out, out_bus));
-    notes.extend(loaded.plugins.notes());
+    if out_bus.is_none() { notes.extend(crate::buses::notes(project, &plugins)); }
+    notes.extend(cut_ring(project, loaded, &plugins, &final_pass.out, out_bus));
+    notes.extend(plugins.notes());
     Ok(Mixed {
         out: final_pass.out,
-        tracks: loaded.tracks,
+        tracks: loaded.tracks.clone(),
         edits: EditsReport { cuts: loaded.edits.cuts().iter().map(|c| [c.start, c.end]).collect(), crossfade_samples: loaded.crossfade },
         notes,
         clipped: final_pass.clipped,
@@ -802,7 +999,11 @@ pub(crate) fn mix(ctx: &Ctx, project: &Project, bus: Option<&str>) -> Result<Mix
         limiter,
         ducking: final_pass.ducking,
         loudness,
-        plugins: loaded.plugins.used(),
+        plugins: plugins.used(),
+        final_lufs,
+        pre_master,
+        master_cmds,
+        bus_outs,
     })
 }
 
@@ -839,7 +1040,8 @@ pub fn render(ctx: &Ctx, project: &Project, output: &str, format: SampleFormat, 
     tapehand_wavio::check_wav_size(&spec, mx.out.frames()).map_err(|e| wav_err("encoding", output, e))?;
     tapehand_wavio::quantize_planar_in_place(format, &mut mx.out.left, &mut mx.out.right).map_err(|e| wav_err("encoding", output, e))?;
     if let Some(rep) = mx.loudness.as_mut() {
-        rep.finish(Signal::stereo(&mx.out.left, &mx.out.right));
+        let reuse_lufs = if format == SampleFormat::F32 { mx.final_lufs } else { None };
+        rep.finish_with_raw_lufs(Signal::stereo(&mx.out.left, &mx.out.right), reuse_lufs);
     }
     let (start, end, range) = match range {
         None => (0usize, mx.out.frames(), None),
