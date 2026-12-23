@@ -97,14 +97,14 @@ pub fn add(dir: &Path, mut item: Item) -> Result<(String, PathBuf), OpError> {
 /// `tapeh <verb> "<project>" [id]`, to be pasted into a shell.
 ///
 /// Double quotes are the only ones cmd, PowerShell and Bash share. On Windows it could be any of the
-/// three, so a path with a character that is special inside them in one of these (`$`, a backtick,
-/// a typographic quote: PowerShell takes those for `"`) is left for the user to fill in: a folder's
-/// name must never become a command. Elsewhere the shell knows single quotes.
+/// three, so a path with something special inside them in one of these (`$`, a backtick, cmd's
+/// `%NAME%`, a typographic quote: PowerShell takes those for `"`) is left for the user to fill in: a
+/// folder's name must never become a command. Elsewhere the shell knows single quotes.
 pub fn command(verb: &str, project: &Path, id: Option<&str>) -> String {
     let path = project.display().to_string();
     let special = |extra: &str| path.chars().any(|c| "$`\"".contains(c) || extra.contains(c) || c.is_control());
     let quoted = if cfg!(windows) {
-        if special("\u{201c}\u{201d}\u{201e}") { "<project>".to_string() } else { format!("\"{path}\"") }
+        if special("\u{201c}\u{201d}\u{201e}") || path.matches('%').count() > 1 { "<project>".to_string() } else { format!("\"{path}\"") }
     } else if special("\\!") {
         format!("'{}'", path.replace('\'', r"'\''"))
     } else {
@@ -159,10 +159,11 @@ mod tests {
         assert_eq!(c("my show/a.tapeh.json"), "tapeh approve \"my show/a.tapeh.json\" p1");
         assert_eq!(c("Bob's show/a.tapeh.json"), "tapeh approve \"Bob's show/a.tapeh.json\" p1");
         assert_eq!(command("requests", Path::new("a.tapeh.json"), None), "tapeh requests \"a.tapeh.json\"");
+        assert_eq!(c("50% off/a.tapeh.json"), "tapeh approve \"50% off/a.tapeh.json\" p1");
         // A folder's name can't run anything, whichever shell it is pasted into.
         let (dollar, backtick, both) = (c("$(calc)/a.tapeh.json"), c("`calc`/a.tapeh.json"), c("Bob's $(calc)/a.tapeh.json"));
         if cfg!(windows) {
-            for s in [dollar, backtick, both, c("a\u{201d}; calc/a.tapeh.json")] { assert_eq!(s, "tapeh approve <project> p1"); }
+            for s in [dollar, backtick, both, c("a\u{201d}; calc/a.tapeh.json"), c("%PATH%/a.tapeh.json")] { assert_eq!(s, "tapeh approve <project> p1"); }
         } else {
             assert_eq!(dollar, "tapeh approve '$(calc)/a.tapeh.json' p1");
             assert_eq!(backtick, "tapeh approve '`calc`/a.tapeh.json' p1");

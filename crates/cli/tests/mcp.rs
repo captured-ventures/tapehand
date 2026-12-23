@@ -482,6 +482,8 @@ fn the_user_approves_or_rejects_after_the_session() {
         assert!(text.contains(t), "{t}: {text}");
     }
 
+    assert!(text.contains(r#"arguments: {"output":"renders/final.wav"}"#), "{text}");
+
     // A dry run says what it would do and changes nothing.
     let (code, r, _) = tapeh(&s, &["approve", "demo.tapeh.json", "p1", "--dry-run"]);
     assert_eq!((code, &r["executed"], &r["result"]["dry_run"]), (0, &json!(false), &json!(true)), "{r}");
@@ -517,6 +519,17 @@ fn the_user_approves_or_rejects_after_the_session() {
         assert_eq!(code, 4, "{r}");
         assert!(r["error"]["message"].as_str().unwrap().contains("there is no project file"), "{r}");
     }
+}
+
+/// What an agent writes can't clear the line and show another one in its place.
+#[test]
+fn a_request_cannot_draw_on_the_terminal() {
+    let s = Scratch::new("requests-escape");
+    hold(&s, &[("render", json!({ "output": "a.wav\u{1b}[2K\rp1 render output b.wav", "bus": "x\u{9b}2K" }))]);
+    let o = Command::new(TAPEH).args(["requests", "demo.tapeh.json"]).current_dir(s.proj()).output().unwrap();
+    let text = String::from_utf8(o.stdout).unwrap();
+    assert!(text.contains("a.wav?[2K?p1 render"), "{text:?}");
+    assert!(!text.chars().any(|c| c.is_control() && c != '\n' && c != '\r') && !text.contains("wav\r"), "{text:?}");
 }
 
 #[test]

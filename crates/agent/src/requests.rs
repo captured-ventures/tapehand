@@ -57,7 +57,8 @@ pub fn execute(project_file: &Path, item: &Item, limits: &Limits) -> Result<Valu
     Ok(if a.op.changes_project { json!({ "op": a.op.name, "dry_run": o.dry_run, "written": o.written, "changes": a.changes, "report": a.report }) } else { a.report })
 }
 
-/// One line describing a request.
+/// One line describing a request. The words in it are the agent's: without control characters, which
+/// could make a terminal show something else than what will run.
 pub fn describe(i: &Item) -> String {
     let mut s = format!("{} ({})", i.op, i.kind);
     if let Some(o) = i.args["output"].as_str() { s.push_str(&format!(" output {o}")); }
@@ -65,8 +66,10 @@ pub fn describe(i: &Item) -> String {
     if let (Some(a), Some(b)) = (i.args["start"].as_u64(), i.args["end"].as_u64()) {
         s.push_str(&format!(" {:.2}..{:.2} s", a as f64 / 48_000.0, b as f64 / 48_000.0));
     }
-    s
+    plain(&s)
 }
+
+fn plain(s: &str) -> String { s.chars().map(|c| if c.is_control() { '?' } else { c }).collect() }
 
 /// `tapeh requests`: what waits, as JSON and for people.
 pub fn list(project: &Path) -> Result<(Value, String), OpError> {
@@ -78,7 +81,8 @@ pub fn list(project: &Path) -> Result<(Value, String), OpError> {
         n => format!("{n} requests are waiting for your approval:"),
     };
     for i in &items {
-        text.push_str(&format!("\n  {} {}\n    reason: {}", i.id, describe(i), i.reason));
+        // all of the arguments: they are what will run, and the line above names only some
+        text.push_str(&format!("\n  {} {}\n    reason: {}\n    arguments: {}", plain(&i.id), describe(i), plain(&i.reason), plain(&i.args.to_string())));
         text.push_str(&format!("\n    approve: {}\n    reject:  {}", command("approve", project, Some(&i.id)), command("reject", project, Some(&i.id))));
     }
     Ok((json!({ "project": file.display().to_string(), "requests": items }), text))
