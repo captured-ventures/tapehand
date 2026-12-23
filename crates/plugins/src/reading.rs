@@ -110,8 +110,13 @@ pub fn differs(asked: &str, reads: &str) -> bool {
 /// of settings less one, 0 for a continuous one.
 pub fn position(asked: &str, steps: i32, read: impl Fn(f64) -> String) -> Option<f64> {
     let n = if (1..=1000).contains(&steps) { steps } else { 64 };
-    let grid: Vec<(f64, String)> = (0..=n).map(|i| i as f64 / n as f64).map(|x| (x, read(x))).collect();
-    if let Some((x, _)) = grid.iter().find(|(_, t)| same(t, asked)) { return Some(*x); }
+    let mut grid: Vec<(f64, String)> = Vec::with_capacity((n + 1) as usize);
+    for i in 0..=n {
+        let x = i as f64 / n as f64;
+        let t = read(x);
+        if same(&t, asked) { return Some(x); }
+        grid.push((x, t));
+    }
     let want = quantity(asked).filter(|q| q.number.is_finite())?;
     let value = |t: &str| quantity(t).and_then(|q| want.from(&q));
     let known: Vec<(f64, Option<f64>)> = grid.iter().map(|(x, t)| (*x, value(t))).skip_while(|(_, v)| v.is_none()).collect();
@@ -127,10 +132,11 @@ pub fn position(asked: &str, steps: i32, read: impl Fn(f64) -> String) -> Option
     let at = if steps > 0 && n == steps {
         known.iter().min_by(|p, q| (p.1 - want.number).abs().total_cmp(&(q.1 - want.number).abs()))?.0
     } else {
-        // the middle of the positions that read so
+        // the middle of the positions that read so, narrowed to the bracketing grid cell first
         let edge = |over: &dyn Fn(f64) -> bool| {
-            let (mut l, mut h) = (lo, hi);
-            for _ in 0..40 {
+            let idx = known.partition_point(|&(_, v)| !over(v * up));
+            let (mut l, mut h) = if idx > 0 && idx < known.len() { (known[idx - 1].0, known[idx].0) } else { (lo, hi) };
+            for _ in 0..34 {
                 let m = 0.5 * (l + h);
                 if value(&read(m)).is_some_and(|v| over(v * up)) { h = m } else { l = m }
             }

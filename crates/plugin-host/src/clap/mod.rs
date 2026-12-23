@@ -5,6 +5,7 @@
 
 mod host;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::mem::{size_of, zeroed};
@@ -87,7 +88,12 @@ unsafe fn info(d: &clap_plugin_descriptor) -> ClassInfo {
     }
 }
 
-pub fn scan(file: &Path) -> Result<Vec<ClassInfo>, String> { Ok(descriptors(factory(file)?)) }
+pub type Factory = *const clap_plugin_factory;
+
+pub fn scan_keep(file: &Path) -> Result<(Vec<ClassInfo>, Factory), String> {
+    let f = factory(file)?;
+    Ok((descriptors(f), f))
+}
 
 struct Clap {
     plugin: *const clap_plugin,
@@ -99,6 +105,9 @@ struct Clap {
     max_block: u32,
     /// Frames it has processed since it was made.
     steady: i64,
+    in_buffers: Vec<clap_audio_buffer>,
+    out_buffers: Vec<clap_audio_buffer>,
+    all_cache: RefCell<Option<Vec<(Info, *mut c_void)>>>,
 }
 
 /// One of the plugin's extensions.
@@ -107,8 +116,8 @@ struct Clap {
 /// `T` is the struct CLAP defines for this id.
 unsafe fn ext<T>(p: *const clap_plugin, id: &CStr) -> Option<&'static T> { unsafe { (*p).get_extension.map_or(ptr::null(), |get| get(p, id.as_ptr()) as *const T).as_ref() } }
 
-pub fn open(s: &Setup) -> Result<Opened, String> {
-    let f = factory(s.file)?;
+pub fn open_with(s: &Setup, cached: Option<Factory>) -> Result<Opened, String> {
+    let f = match cached { Some(f) => f, None => factory(s.file)? };
     let class = descriptors(f).into_iter().find(|c| c.id == s.class).ok_or_else(|| format!("it has no plugin with id {}", s.class))?;
     let id = CString::new(class.id.as_str()).map_err(|_| "its id has a NUL in it")?;
     // SAFETY: calls into the plugin in the order CLAP's headers give, on one thread, with
@@ -123,10 +132,24 @@ pub fn open(s: &Setup) -> Result<Opened, String> {
             if r.has_hard_realtime_requirement.is_some_and(|f| f(p)) { return Err("it only works in real time, and tapeh renders faster or slower than that".into()); }
             if let Some(set) = r.set { set(p, CLAP_RENDER_OFFLINE); }
         }
-        let mut face = Clap { plugin: p, host, params: ext(p, CLAP_EXT_PARAMS), latency: ext(p, CLAP_EXT_LATENCY), tail: ext(p, CLAP_EXT_TAIL), rate: s.rate, max_block: s.max_block, steady: 0 };
+        let mut face = Clap {
+            plugin: p,
+            host,
+            params: ext(p, CLAP_EXT_PARAMS),
+            latency: ext(p, CLAP_EXT_LATENCY),
+            tail: ext(p, CLAP_EXT_TAIL),
+            rate: s.rate,
+            max_block: s.max_block,
+            steady: 0,
+            in_buffers: Vec::new(),
+            out_buffers: Vec::new(),
+            all_cache: RefCell::new(None),
+        };
         if let Some(file) = s.preset { face.preset(file)?; }
         face.settle(if s.preset.is_some() { SETTLE_PRESET } else { SETTLE });
         let (ins, outs) = face.arrange()?;
+        face.in_buffers.reserve(ins.len());
+        face.out_buffers.reserve(outs.len());
         Ok(Opened { face: Box::new(face), class, ins, outs, notes: Vec::new() })
     }
 }
@@ -214,23 +237,34 @@ impl Clap {
         }
         all
     }
+
+    fn with_all<R>(&self, f: impl FnOnce(&[(Info, *mut c_void)]) -> R) -> R {
+        if self.host.take_params_dirty() { *self.all_cache.borrow_mut() = None; }
+        let mut cache = self.all_cache.borrow_mut();
+        let slice = cache.get_or_insert_with(|| self.all());
+        f(slice)
+    }
 }
 
 /// NUL-terminated characters as text.
 fn chars(b: &[c_char]) -> String {
-    let b: Vec<u8> = b.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
-    String::from_utf8_lossy(&b).trim().to_string()
+    let n = b.iter().position(|c| *c == 0).unwrap_or(b.len());
+    // SAFETY: `c_char` and `u8` have identical size and alignment.
+    let bytes = unsafe { std::slice::from_raw_parts(b.as_ptr().cast::<u8>(), n) };
+    String::from_utf8_lossy(bytes).trim().to_string()
 }
 
-/// The buffers for one call into the plugin. `silent`: all but the first hold only zeros.
-fn buffers(p: &mut Ports, silent: bool) -> Vec<clap_audio_buffer> {
-    p.pointers().iter_mut().enumerate().map(|(i, c)| clap_audio_buffer {
+/// Fill pre-allocated buffers for one call into the plugin (zero allocations). `silent`: all but
+/// the first hold only zeros.
+fn fill_buffers(p: &mut Ports, silent: bool, out: &mut Vec<clap_audio_buffer>) {
+    out.clear();
+    out.extend(p.pointers().iter_mut().enumerate().map(|(i, c)| clap_audio_buffer {
         data32: c.as_mut_ptr(),
         data64: ptr::null_mut(),
         channel_count: c.len() as u32,
         latency: 0,
         constant_mask: if silent && i > 0 { 1u64.checked_shl(c.len() as u32).unwrap_or(0).wrapping_sub(1) } else { 0 },
-    }).collect()
+    }));
 }
 
 fn header<T>(kind: clap_event_type) -> clap_event_header { clap_event_header { size: size_of::<T>() as u32, time: 0, space_id: CLAP_CORE_EVENT_SPACE_ID, type_: kind, flags: 0 } }
@@ -265,7 +299,7 @@ fn transport(rate: u32, time: i64) -> clap_event_transport {
 }
 
 impl Face for Clap {
-    fn infos(&self) -> Vec<Info> { self.all().into_iter().map(|(p, _)| p).collect() }
+    fn infos(&self) -> Vec<Info> { self.with_all(|all| all.iter().map(|(p, _)| p.clone()).collect()) }
 
     fn value(&self, id: u32) -> Option<f64> {
         let mut v = 0.0;
@@ -289,6 +323,7 @@ impl Face for Clap {
     }
 
     fn start(&mut self) -> Result<(), String> {
+        *self.all_cache.borrow_mut() = None;
         let p = self.plugin;
         // SAFETY: as in `open`; it is not active.
         unsafe {
@@ -314,29 +349,31 @@ impl Face for Clap {
     fn block(&mut self, audio: &mut Audio, n: usize, params: &[(u32, f64)], time: i64) -> Result<(), String> {
         let mut events: Vec<clap_event_param_value> = Vec::new();
         if !params.is_empty() {
-            let all: HashMap<u32, (Info, *mut c_void)> = self.all().into_iter().map(|p| (p.0.id, p)).collect();
-            events = params.iter().map(|&(id, v)| {
-                let (whole, cookie) = all.get(&id).map_or((false, ptr::null_mut()), |(p, c)| (p.whole, *c));
-                clap_event_param_value {
-                    header: header::<clap_event_param_value>(CLAP_EVENT_PARAM_VALUE),
-                    param_id: id, cookie, note_id: -1, port_index: -1, channel: -1, key: -1,
-                    // the plugin cuts off what is behind the point
-                    value: if whole { v.round() } else { v },
-                }
-            }).collect();
+            events = self.with_all(|all| {
+                params.iter().map(|&(id, v)| {
+                    let (whole, cookie) = all.iter().find(|(p, _)| p.id == id).map_or((false, ptr::null_mut()), |(p, c)| (p.whole, *c));
+                    clap_event_param_value {
+                        header: header::<clap_event_param_value>(CLAP_EVENT_PARAM_VALUE),
+                        param_id: id, cookie, note_id: -1, port_index: -1, channel: -1, key: -1,
+                        // the plugin cuts off what is behind the point
+                        value: if whole { v.round() } else { v },
+                    }
+                }).collect()
+            });
         }
         let in_events = clap_input_events { ctx: &mut events as *mut Vec<clap_event_param_value> as *mut c_void, size: Some(events_size), get: Some(events_get) };
         let out_events = clap_output_events { ctx: ptr::null_mut(), try_push: Some(events_drop) };
         let transport = transport(self.rate, time);
-        let (inputs, mut outputs) = (buffers(&mut audio.inputs, true), buffers(&mut audio.outputs, false));
+        fill_buffers(&mut audio.inputs, true, &mut self.in_buffers);
+        fill_buffers(&mut audio.outputs, false, &mut self.out_buffers);
         let process = clap_process {
             steady_time: self.steady,
             frames_count: n as u32,
             transport: &transport,
-            audio_inputs: inputs.as_ptr(),
-            audio_outputs: outputs.as_mut_ptr(),
-            audio_inputs_count: inputs.len() as u32,
-            audio_outputs_count: outputs.len() as u32,
+            audio_inputs: self.in_buffers.as_ptr(),
+            audio_outputs: self.out_buffers.as_mut_ptr(),
+            audio_inputs_count: self.in_buffers.len() as u32,
+            audio_outputs_count: self.out_buffers.len() as u32,
             in_events: &in_events,
             out_events: &out_events,
         };
@@ -364,6 +401,7 @@ impl Face for Clap {
             self.host.callbacks();
             self.host.timers();
         });
+        *self.all_cache.borrow_mut() = None;
     }
 
     fn wants_restart(&self) -> bool { self.host.wants_restart() }

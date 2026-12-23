@@ -62,7 +62,14 @@ impl IHostApplicationTrait for HostApplication {
 
 /// Nobody edits by hand here, so there is nothing to note; a change of latency is seen because
 /// it is asked for after everything is set.
-pub struct ComponentHandler;
+pub struct ComponentHandler {
+    params_dirty: Cell<bool>,
+}
+
+impl ComponentHandler {
+    pub fn new() -> Self { Self { params_dirty: Cell::new(false) } }
+    pub fn take_params_dirty(&self) -> bool { self.params_dirty.replace(false) }
+}
 
 impl Class for ComponentHandler {
     type Interfaces = (IComponentHandler, IComponentHandler2);
@@ -72,7 +79,10 @@ impl IComponentHandlerTrait for ComponentHandler {
     unsafe fn beginEdit(&self, _: ParamID) -> tresult { kResultOk }
     unsafe fn performEdit(&self, _: ParamID, _: ParamValue) -> tresult { kResultOk }
     unsafe fn endEdit(&self, _: ParamID) -> tresult { kResultOk }
-    unsafe fn restartComponent(&self, _: int32) -> tresult { kResultOk }
+    unsafe fn restartComponent(&self, _: int32) -> tresult {
+        self.params_dirty.set(true);
+        kResultOk
+    }
 }
 
 impl IComponentHandler2Trait for ComponentHandler {
@@ -92,8 +102,8 @@ impl MemoryStream {
     pub fn new(data: Vec<u8>) -> Self {
         MemoryStream { data: RefCell::new(data), pos: Cell::new(0) }
     }
-    pub fn bytes(&self) -> Vec<u8> {
-        self.data.borrow().clone()
+    pub fn rewind(&self) {
+        self.pos.set(0);
     }
 }
 

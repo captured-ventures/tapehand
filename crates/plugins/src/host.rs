@@ -3,7 +3,7 @@
 use std::io::{BufReader, BufWriter, Read};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use crate::proto::{self, Loaded, Reply, Request};
 use crate::Error;
 
+/// Pipe buffer size for frames: holds a full stereo block (3.8 KiB) with room for parameter lists.
+const PIPE_BUF: usize = 16 * 1024;
 /// How long a plugin may take to answer. A block is 10 ms of sound, but loading may unpack
 /// samples or ask a licence server.
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -23,33 +25,33 @@ pub const TIMEOUT_VAR: &str = "TAPEH_PLUGIN_TIMEOUT";
 /// for it then ends.
 struct Watched {
     child: Mutex<Child>,
-    state: Mutex<Watch>,
+    origin: Instant,
+    /// Deadline in ms since `origin` (0: idle). Stored atomically so per-block IPC takes no lock.
+    deadline_ms: AtomicU64,
+    stop: Mutex<bool>,
     wake: Condvar,
     late: AtomicBool,
-}
-
-#[derive(Default)]
-struct Watch {
-    deadline: Option<Instant>,
-    stop: bool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
 impl Watched {
     fn run(&self) {
-        let mut s = lock(&self.state);
-        while !s.stop {
-            if s.deadline.is_some_and(|d| Instant::now() >= d) {
+        let mut stop = lock(&self.stop);
+        while !*stop {
+            let dl = self.deadline_ms.load(Ordering::Acquire);
+            if dl != 0 && (self.origin.elapsed().as_millis() as u64) >= dl {
                 self.late.store(true, Ordering::SeqCst);
                 let _ = lock(&self.child).kill();
                 return;
             }
             // the deadline moves with every block: looking at it now and then is enough
-            s = self.wake.wait_timeout(s, Duration::from_millis(100)).unwrap_or_else(|e| e.into_inner()).0;
+            stop = self.wake.wait_timeout(stop, Duration::from_millis(100)).unwrap_or_else(|e| e.into_inner()).0;
         }
     }
 }
+
+fn timeout_ms(t: Duration) -> u64 { (t.as_millis().min(u64::MAX as u128) as u64).max(1) }
 
 /// A helper process, with at most one plugin in it. Dropping it ends the process.
 pub struct Host {
@@ -62,6 +64,7 @@ pub struct Host {
     stderr: Option<JoinHandle<String>>,
     buf: Vec<u8>,
     timeout: Duration,
+    timeout_ms: u64,
     /// Why it is unusable.
     dead: Option<Error>,
 }
@@ -79,28 +82,43 @@ impl Host {
         }
         let mut child = cmd.spawn().map_err(|e| Error(format!("cannot start {}: {e}{}", exe.display(), needs_glibc(&e))))?;
         let (stdin, stdout, stderr) = (child.stdin.take().expect("piped"), child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
-        let watched = Arc::new(Watched { child: Mutex::new(child), state: Mutex::default(), wake: Condvar::new(), late: AtomicBool::new(false) });
+        let watched = Arc::new(Watched {
+            child: Mutex::new(child),
+            origin: Instant::now(),
+            deadline_ms: AtomicU64::new(0),
+            stop: Mutex::new(false),
+            wake: Condvar::new(),
+            late: AtomicBool::new(false),
+        });
         let w = watched.clone();
+        let timeout = std::env::var(TIMEOUT_VAR).ok().and_then(|v| v.parse().ok()).filter(|s| *s > 0.0).and_then(|s| Duration::try_from_secs_f64(s).ok()).unwrap_or(TIMEOUT);
         Ok(Self {
             what: what.into(),
-            stdin: Some(BufWriter::new(stdin)),
-            stdout: BufReader::new(stdout),
+            stdin: Some(BufWriter::with_capacity(PIPE_BUF, stdin)),
+            stdout: BufReader::with_capacity(PIPE_BUF, stdout),
             watched,
             watchdog: Some(std::thread::spawn(move || w.run())),
             stderr: Some(std::thread::spawn(move || last_words(stderr))),
             buf: Vec::new(),
-            timeout: std::env::var(TIMEOUT_VAR).ok().and_then(|v| v.parse().ok()).filter(|s| *s > 0.0).and_then(|s| Duration::try_from_secs_f64(s).ok()).unwrap_or(TIMEOUT),
+            timeout,
+            timeout_ms: timeout_ms(timeout),
             dead: None,
         })
     }
 
+    /// Name used in error messages (e.g. when reusing a scanning helper for a loaded plugin).
+    pub fn set_name(&mut self, what: &str) { self.what = what.into(); }
+
     /// Wait this long for each answer instead of a minute (or what [TIMEOUT_VAR] says).
-    pub fn give_up_after(&mut self, t: Duration) { self.timeout = t; }
+    pub fn give_up_after(&mut self, t: Duration) {
+        self.timeout = t;
+        self.timeout_ms = timeout_ms(t);
+    }
 
     /// Ask, and wait for the answer. [Reply::Failed] comes back as an error.
     pub fn ask(&mut self, r: &Request) -> Result<Reply, Error> {
         let payload = serde_json::to_vec(r).map_err(|e| Error(format!("{}: {e}", self.what)))?;
-        self.exchange(proto::JSON, &payload)?;
+        self.exchange_with(|w| proto::write_frame(w, proto::JSON, &payload))?;
         self.reply()
     }
 
@@ -114,11 +132,8 @@ impl Host {
 
     /// Process a block in place.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) -> Result<(), Error> {
-        let mut out = std::mem::take(&mut self.buf);
-        proto::put_audio(left, right, &mut out);
-        let r = self.exchange(proto::AUDIO, &out);
-        if self.buf.capacity() == 0 { out.clear(); self.buf = out; }
-        if r? == proto::JSON {
+        let kind = self.exchange_with(|w| proto::write_audio(w, left, right))?;
+        if kind == proto::JSON {
             let r = self.reply()?;
             return Err(self.unexpected(&r));
         }
@@ -127,14 +142,15 @@ impl Host {
     }
 
     /// Send a frame and read one into `buf`.
-    fn exchange(&mut self, kind: u8, payload: &[u8]) -> Result<u8, Error> {
+    fn exchange_with(&mut self, write: impl FnOnce(&mut BufWriter<ChildStdin>) -> std::io::Result<()>) -> Result<u8, Error> {
         if let Some(e) = &self.dead { return Err(e.clone()); }
-        lock(&self.watched.state).deadline = Some(Instant::now() + self.timeout);
+        let dl = (self.watched.origin.elapsed().as_millis() as u64).saturating_add(self.timeout_ms).max(1);
+        self.watched.deadline_ms.store(dl, Ordering::Release);
         let r = match &mut self.stdin {
-            Some(w) => proto::write_frame(w, kind, payload).and_then(|()| proto::read_frame(&mut self.stdout, &mut self.buf)),
+            Some(w) => write(w).and_then(|()| proto::read_frame(&mut self.stdout, &mut self.buf)),
             None => Err(std::io::ErrorKind::BrokenPipe.into()),
         };
-        lock(&self.watched.state).deadline = None;
+        self.watched.deadline_ms.store(0, Ordering::Release);
         r.map_err(|e| {
             if e.kind() == std::io::ErrorKind::InvalidData { return self.fail("wrote to the output that tapeh talks to it over".into()); }
             if self.watched.late.load(Ordering::SeqCst) { return self.fail(format!("did not answer within {} s and was stopped ({TIMEOUT_VAR} gives it longer)", self.timeout.as_secs_f64())); }
@@ -166,14 +182,21 @@ impl Host {
     }
 
     fn wait(&self, at_most: Duration) -> Option<ExitStatus> {
-        let until = Instant::now() + at_most;
+        let start = Instant::now();
+        let until = start + at_most;
+        // Brief yield before sleeping: avoids a 15.6 ms Windows timer tick when the helper exits right away.
+        let spin_until = start + Duration::from_millis(1);
         loop {
             match lock(&self.watched.child).try_wait() {
                 Ok(Some(s)) => return Some(s),
                 Ok(None) if Instant::now() < until => {}
                 _ => return None,
             }
-            std::thread::sleep(Duration::from_millis(2));
+            if Instant::now() < spin_until {
+                std::thread::yield_now();
+            } else {
+                std::thread::sleep(Duration::from_millis(2));
+            }
         }
     }
 }
@@ -182,13 +205,16 @@ impl Drop for Host {
     fn drop(&mut self) {
         // the end of its input tells it to stop
         self.stdin = None;
-        if self.wait(QUIT_TIMEOUT).is_none() {
+        let exited = self.wait(QUIT_TIMEOUT).is_some() || {
             let _ = lock(&self.watched.child).kill();
-            self.wait(QUIT_TIMEOUT);
-        }
-        lock(&self.watched.state).stop = true;
+            self.wait(QUIT_TIMEOUT).is_some()
+        };
+        *lock(&self.watched.stop) = true;
         self.watched.wake.notify_all();
         if let Some(t) = self.watchdog.take() { let _ = t.join(); }
+        if exited {
+            if let Some(t) = self.stderr.take() { let _ = t.join(); }
+        }
     }
 }
 

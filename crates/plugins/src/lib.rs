@@ -112,14 +112,24 @@ pub fn files(folders: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
-/// The plugins in one file.
-pub fn read(host: &Path, file: &Path) -> Result<Vec<Installed>, Error> {
+/// The plugins in one file, keeping the helper alive so a load of the same file can reuse it.
+fn read_keep(host: &Path, file: &Path) -> Result<(Vec<Installed>, Host), Error> {
     let format = Format::of(file).ok_or_else(|| Error(format!("{} is neither a .vst3 nor a .clap", file.display())))?;
     let mut h = Host::start(host, &file.display().to_string())?;
     match h.ask(&Request::Scan { file: file.to_path_buf() })? {
-        Reply::Scanned { classes } => Ok(classes.into_iter().map(|class| Installed { format, file: file.to_path_buf(), class }).collect()),
+        Reply::Scanned { classes } => Ok((classes.into_iter().map(|class| Installed { format, file: file.to_path_buf(), class }).collect(), h)),
         r => Err(h.unexpected(&r)),
     }
+}
+
+/// The plugins in one file.
+pub fn read(host: &Path, file: &Path) -> Result<Vec<Installed>, Error> {
+    read_keep(host, file).map(|(v, _)| v)
+}
+
+/// Strip the leading file name from a scan error so it fits next to `file`.
+fn scan_why(file: &Path, e: &Error) -> String {
+    e.0.strip_prefix(&format!("{}: ", file.display())).unwrap_or(&e.0).to_string()
 }
 
 /// Read every file, several at a time; results in the order of `files`.
@@ -144,10 +154,7 @@ pub fn read_all(host: &Path, files: &[PathBuf]) -> (Vec<Installed>, Vec<Unreadab
         match r {
             Ok(v) => found.extend(v),
             // the error starts with the file, which stands next to it here
-            Err(e) => {
-                let why = e.0.strip_prefix(&format!("{}: ", files[i].display())).unwrap_or(&e.0).to_string();
-                bad.push(Unreadable { file: files[i].clone(), why });
-            }
+            Err(e) => bad.push(Unreadable { file: files[i].clone(), why: scan_why(&files[i], &e) }),
         }
     }
     (found, bad)
@@ -192,6 +199,8 @@ struct Place {
     folders: Vec<PathBuf>,
     host: Option<PathBuf>,
     known: Mutex<HashMap<Key, Installed>>,
+    /// Every file scanned so far in this process: avoids re-scanning on later finds and listings.
+    scanned: Mutex<HashMap<PathBuf, Result<Vec<Installed>, String>>>,
 }
 
 /// A plugin's format, and its id as [one_id] has it.
@@ -204,7 +213,9 @@ impl Plugins {
     pub fn here() -> Self { Self::new(folders(), std::env::var_os(HOST_VAR).map(PathBuf::from)) }
 
     /// Those in these folders, run by `host` (None: `tapeh-plugin-host` next to this program).
-    pub fn new(folders: Vec<PathBuf>, host: Option<PathBuf>) -> Self { Self(Arc::new(Place { folders, host, known: Mutex::default() })) }
+    pub fn new(folders: Vec<PathBuf>, host: Option<PathBuf>) -> Self {
+        Self(Arc::new(Place { folders, host, known: Mutex::default(), scanned: Mutex::default() }))
+    }
 
     pub fn folders(&self) -> &[PathBuf] { &self.0.folders }
 
@@ -220,28 +231,97 @@ impl Plugins {
         Err(Error(format!("plugins run in {name}, which is not next to {} (it comes with tapeh: keep the two together, or set {HOST_VAR})", me.display())))
     }
 
-    /// Every plugin installed, or every one of a format. Loads each file, which can take a while.
+    /// Every plugin installed, or every one of a format. Loads each file once per [Plugins].
     pub fn all(&self, format: Option<Format>) -> Result<(Vec<Installed>, Vec<Unreadable>), Error> {
-        let (found, bad) = read_all(&self.host_exe()?, &self.files(format));
-        let mut known = self.known();
-        for p in &found { known.entry(key(p.format, &p.class.id)).or_insert_with(|| p.clone()); }
+        let host = self.host_exe()?;
+        let files = self.files(format);
+        let (found, bad, _) = self.scan_files(&host, &files, false);
         Ok((found, bad))
     }
 
     fn files(&self, format: Option<Format>) -> Vec<PathBuf> { files(&self.0.folders).into_iter().filter(|f| format.is_none() || Format::of(f) == format).collect() }
 
     fn known(&self) -> std::sync::MutexGuard<'_, HashMap<Key, Installed>> { self.0.known.lock().unwrap_or_else(|e| e.into_inner()) }
+    fn scanned(&self) -> std::sync::MutexGuard<'_, HashMap<PathBuf, Result<Vec<Installed>, String>>> { self.0.scanned.lock().unwrap_or_else(|e| e.into_inner()) }
+
+    /// Scan `files`, reusing any already-scanned results in this [Plugins]. When `keep_hosts` is
+    /// true (only for small tiers), keep the freshly spawned helper per newly scanned file so a
+    /// `Load` of the same file can reuse it without spawning a second process.
+    fn scan_files(&self, host: &Path, files: &[PathBuf], keep_hosts: bool) -> (Vec<Installed>, Vec<Unreadable>, HashMap<PathBuf, Host>) {
+        let mut missing: Vec<PathBuf> = Vec::new();
+        {
+            let cache = self.scanned();
+            for f in files {
+                if !cache.contains_key(f) { missing.push(f.clone()); }
+            }
+        }
+        let mut kept: HashMap<PathBuf, Host> = HashMap::new();
+        if !missing.is_empty() {
+            let keep = keep_hosts && missing.len() <= 4;
+            let next = AtomicUsize::new(0);
+            let results: Mutex<Vec<(usize, Result<(Vec<Installed>, Option<Host>), Error>)>> = Mutex::new(Vec::new());
+            let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 8).min(missing.len());
+            std::thread::scope(|s| {
+                for _ in 0..workers {
+                    s.spawn(|| loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(f) = missing.get(i) else { return };
+                        let r = if keep {
+                            read_keep(host, f).map(|(v, h)| (v, Some(h)))
+                        } else {
+                            read(host, f).map(|v| (v, None))
+                        };
+                        results.lock().unwrap_or_else(|e| e.into_inner()).push((i, r));
+                    });
+                }
+            });
+            let mut results = results.into_inner().unwrap_or_else(|e| e.into_inner());
+            results.sort_by_key(|(i, _)| *i);
+            let mut cache = self.scanned();
+            let mut known = self.known();
+            for (i, r) in results {
+                let f = &missing[i];
+                match r {
+                    Ok((v, h)) => {
+                        for p in &v { known.entry(key(p.format, &p.class.id)).or_insert_with(|| p.clone()); }
+                        if let Some(h) = h { kept.insert(f.clone(), h); }
+                        cache.insert(f.clone(), Ok(v));
+                    }
+                    Err(e) => {
+                        cache.insert(f.clone(), Err(scan_why(f, &e)));
+                    }
+                }
+            }
+        }
+        let cache = self.scanned();
+        let (mut found, mut bad) = (Vec::new(), Vec::new());
+        for f in files {
+            match cache.get(f) {
+                Some(Ok(v)) => found.extend(v.iter().cloned()),
+                Some(Err(why)) => bad.push(Unreadable { file: f.clone(), why: why.clone() }),
+                None => {}
+            }
+        }
+        (found, bad, kept)
+    }
 
     /// Find an installed plugin. The first with that id in folder order is it, as the VST3
     /// documentation says; two different plugins with the asked name are an error naming both.
     pub fn find(&self, wanted: Wanted) -> Result<Installed, Error> {
+        self.find_and_host(wanted).map(|(p, _)| p)
+    }
+
+    /// Like [Plugins::find], and returns a live [Host] that already scanned the matching file when
+    /// one was just started, so the caller can send `Load` on it instead of spawning a second
+    /// helper process.
+    pub fn find_and_host(&self, wanted: Wanted) -> Result<(Installed, Option<Host>), Error> {
         let (format, id, name, hint) = match wanted {
             Wanted::Id { format, id, name, file } => (Some(format), id, name, file),
             Wanted::Named { format, name } => (format, name.trim(), name.trim(), ""),
         };
         let by_name = matches!(wanted, Wanted::Named { .. });
         for f in Format::ALL.into_iter().filter(|f| format.is_none_or(|w| w == *f)) {
-            if let Some(p) = self.known().get(&key(f, id)).filter(|p| p.file.exists()) { return Ok(p.clone()); }
+            if let Some(p) = self.known().get(&key(f, id)).filter(|p| p.file.exists()) { return Ok((p.clone(), None)); }
         }
         let host = self.host_exe()?;
         let hit = |found: &[Installed]| -> Result<Option<Installed>, Error> {
@@ -263,13 +343,15 @@ impl Plugins {
         let (hinted, others): (Vec<PathBuf>, Vec<PathBuf>) = self.files(format).into_iter().partition(|f| !hint.is_empty() && f.file_name().is_some_and(|n| n == hint));
         let (likely, rest) = others.into_iter().partition(|f| names(f, name));
         let (mut found, mut bad) = (Vec::new(), Vec::new());
-        for files in [hinted, likely, rest] {
-            let (f, b) = read_all(&host, &files);
+        for (keep, files) in [(true, hinted), (true, likely), (false, rest)] {
+            if files.is_empty() { continue; }
+            let (f, b, mut hosts) = self.scan_files(&host, &files, keep);
             found.extend(f);
             bad.extend(b);
             if let Some(p) = hit(&found)? {
                 self.known().insert(key(p.format, &p.class.id), p.clone());
-                return Ok(p);
+                let kept = hosts.remove(&p.file);
+                return Ok((p, kept));
             }
         }
         let other = format.and_then(|f| self.files(None).into_iter().find(|p| Format::of(p) != Some(f) && names(p, name)));

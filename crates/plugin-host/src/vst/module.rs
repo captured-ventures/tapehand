@@ -63,8 +63,10 @@ unsafe fn enter(lib: &Library, handle: *mut c_void, _: &Path) -> bool { unsafe {
 
 /// NUL-terminated bytes as text.
 fn text(b: &[c_char]) -> String {
-    let b: Vec<u8> = b.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
-    String::from_utf8_lossy(&b).trim().to_string()
+    let n = b.iter().position(|c| *c == 0).unwrap_or(b.len());
+    // SAFETY: `c_char` and `u8` have identical size and alignment.
+    let bytes = unsafe { std::slice::from_raw_parts(b.as_ptr().cast::<u8>(), n) };
+    String::from_utf8_lossy(bytes).trim().to_string()
 }
 /// NUL-terminated UTF-16 as text.
 pub fn wide_text(b: &[u16]) -> String {

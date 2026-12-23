@@ -100,14 +100,13 @@ fn set_plugin(ctx: &Ctx, p: &Project, c: Chain, j: usize, key: &str, v: &Value) 
     let mut next = p.clone();
     let ins = &mut c.inserts_mut(&mut next)[j];
     let mut open = crate::plugins::open_insert(ctx, ins)?;
-    let all = open.params()?;
     let (set, _) = open.set(&std::collections::BTreeMap::from([(key.to_string(), value)]))?;
     let s = &set[0];
     ins.params.insert(s.id.to_string(), s.stored);
-    if matches!(c, Chain::Bus(_)) { crate::plugins::check_on_a_bus(ctx, ins)?; }
+    if matches!(c, Chain::Bus(_)) { open.check_on_a_bus(true)?; }
     // by number: a title may have a slash in it, and need not be the only one
     let target = SetTarget::InsertParam(c, j, s.id.to_string()).address(p);
-    let before = all.iter().find(|x| x.id == s.id).map(|x| x.position(x.value).into());
+    let before = Some(s.before.into());
     Ok(Done::write(next, Report { target, mode: "static", before, value: s.value.into(), text: Some(format!("{}: {}", s.title, s.text)), at: None, automation_index: None }))
 }
 
