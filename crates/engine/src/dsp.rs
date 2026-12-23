@@ -94,6 +94,22 @@ impl Bq {
         self.y1 = y;
         y
     }
+    /// Run this biquad over a slice in place, keeping state and coefficients in registers.
+    #[inline]
+    pub fn run_slice(&mut self, c: &Coefs, buf: &mut [f64]) {
+        let (b0, b1, b2, a1, a2) = (c.b0, c.b1, c.b2, c.a1, c.a2);
+        let (mut x1, mut x2, mut y1, mut y2) = (self.x1, self.x2, self.y1, self.y2);
+        for s in buf.iter_mut() {
+            let x = *s;
+            let y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+            x2 = x1;
+            x1 = x;
+            y2 = y1;
+            y1 = y;
+            *s = y;
+        }
+        (self.x1, self.x2, self.y1, self.y2) = (x1, x2, y1, y2);
+    }
     /// Clear denormals and anything not finite (once per block).
     pub fn flush(&mut self) {
         for v in [&mut self.x1, &mut self.x2, &mut self.y1, &mut self.y2] {
@@ -130,6 +146,22 @@ impl Cuts {
         if let Some(c) = &self.low { x = self.lo[ch].run(c, x); }
         if let Some(c) = &self.high { x = self.hi[ch].run(c, x); }
         x
+    }
+    #[inline]
+    pub fn run_low(&mut self, ch: usize, x: f64) -> f64 {
+        if let Some(c) = &self.low { self.lo[ch].run(c, x) } else { x }
+    }
+    /// Run enabled cuts over `buf` in place (stage-outer, no per-sample Option checks).
+    #[inline]
+    pub fn run_slice(&mut self, ch: usize, buf: &mut [f64]) {
+        if let Some(c) = &self.low { self.lo[ch].run_slice(c, buf); }
+        if let Some(c) = &self.high { self.hi[ch].run_slice(c, buf); }
+    }
+    /// Copy channel 0 filter states into channel 1 (used when leaving a mono fast path).
+    #[inline]
+    pub fn sync_mono(&mut self) {
+        self.lo[1] = self.lo[0];
+        self.hi[1] = self.hi[0];
     }
     pub fn flush(&mut self) {
         for b in self.lo.iter_mut().chain(self.hi.iter_mut()) { b.flush(); }

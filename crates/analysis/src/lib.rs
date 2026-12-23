@@ -44,8 +44,8 @@
 //! - **Tempo, bars and loop points** ([rhythm]): its module docs.
 //! - **Spectrum** in third octaves ([spectrum]): its module docs.
 
-use tapehand_engine::loudness::LoudnessMeter;
-use tapehand_engine::truepeak::{StereoTruePeak, TP_TAPS_PER_PHASE};
+use tapehand_engine::loudness::{integrated_lufs_offline, measure_offline};
+use tapehand_engine::truepeak::{StereoTruePeak, TruePeakInterpolator, TP_TAPS_PER_PHASE};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -164,33 +164,33 @@ pub struct Loudness {
 
 /// Loudness through the engine's R128 meter, values rounded to 0.001.
 pub fn loudness(s: Signal) -> Loudness {
-    let mut m = LoudnessMeter::new(None);
-    for (l, r) in s.l.chunks(4800).zip(s.r.chunks(4800)) { m.process(l, r); }
-    m.refresh();
+    let m = measure_offline(s.l, s.r, s.is_mono());
     Loudness {
-        integrated_lufs: r3(reading(m.integrated())),
-        loudness_range_lu: r3(reading(m.loudness_range())),
-        max_momentary_lufs: r3(reading(m.momentary_max())),
-        max_short_term_lufs: r3(reading(m.short_term_max())),
-        true_peak_dbtp: r3(amp_db(true_peak(s) as f64)),
+        integrated_lufs: r3(reading(m.integrated)),
+        loudness_range_lu: r3(reading(m.loudness_range)),
+        max_momentary_lufs: r3(reading(m.momentary_max)),
+        max_short_term_lufs: r3(reading(m.short_term_max)),
+        true_peak_dbtp: r3(amp_db(m.true_peak_lin as f64)),
     }
 }
 
 /// Integrated loudness only (LUFS, unrounded f32 meter value), for loudness normalization.
 pub fn integrated_lufs(s: Signal) -> Option<f64> {
-    let mut m = LoudnessMeter::new(None);
-    for (l, r) in s.l.chunks(4800).zip(s.r.chunks(4800)) { m.process(l, r); }
-    m.refresh();
-    reading(m.integrated())
+    reading(integrated_lufs_offline(s.l, s.r, s.is_mono()))
 }
 
 /// Linear true-peak (max over both channels), the interpolator flushed with zeros.
 pub fn true_peak(s: Signal) -> f32 {
-    let mut tp = StereoTruePeak::new();
-    let mut m = 0.0f32;
-    for (a, b) in s.l.iter().zip(s.r) { m = m.max(tp.push(*a, *b)); }
-    for _ in 0..TP_TAPS_PER_PHASE { m = m.max(tp.push(0.0, 0.0)); }
-    m
+    let zeros = [0.0f32; TP_TAPS_PER_PHASE];
+    if s.is_mono() {
+        let mut tp = TruePeakInterpolator::new();
+        let m = tp.block_max_above(s.l, 0.0);
+        tp.block_max_above(&zeros, m)
+    } else {
+        let mut tp = StereoTruePeak::new();
+        let m = tp.block_max_above(s.l, s.r, 0.0);
+        tp.block_max_above(&zeros, &zeros, m)
+    }
 }
 
 /// Sample-level statistics.
@@ -243,11 +243,16 @@ pub fn stats(s: Signal) -> Stats {
     } else {
         None
     };
-    let clip = clipping(s, CLIP_THRESHOLD, CLIP_MIN_RUN);
+    // Skip the two clipping scans whenever the sample peak is below the clipping threshold.
+    let clipped_samples = if peak >= CLIP_THRESHOLD {
+        clipping(s, CLIP_THRESHOLD, CLIP_MIN_RUN).iter().map(|c| c.samples).sum()
+    } else {
+        0
+    };
     Stats {
         sample_peak_dbfs: r3(amp_db(peak as f64)),
         rms_dbfs: if n > 0 { r3(pow_db((ll + rr) / (2 * n) as f64)) } else { None },
-        clipped_samples: clip.iter().map(|c| c.samples).sum(),
+        clipped_samples,
         dc_offset: dc.map(|d| round(d, 9)),
         dc_offset_dbfs: dc.map(|d| r3(amp_db(d.abs()))),
         correlation: both.then(|| round(lr / (ll * rr).sqrt(), 4)),

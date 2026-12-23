@@ -105,7 +105,7 @@ use std::sync::Arc;
 use tapehand_core::{BLOCK_FRAMES, SAMPLE_RATE};
 
 use crate::params::{MeterBank, ParamBank, ParamSpec, Taper};
-use crate::truepeak::{to_dbtp, StereoTruePeak, TP_DETECTOR_DELAY, TP_TAPS_PER_PHASE};
+use crate::truepeak::{to_dbtp, StereoTruePeak, TruePeakInterpolator, TP_DETECTOR_DELAY, TP_MAX_GAIN, TP_TAPS_PER_PHASE};
 
 // =====================================================================================
 // Constants
@@ -337,6 +337,9 @@ impl KCore {
         if self.n == SUB_FRAMES { self.end_sub(); true } else { false }
     }
     fn end_sub(&mut self) {
+        self.end_sub_inner(true);
+    }
+    fn end_sub_inner(&mut self, short_term: bool) {
         let p = self.acc / SUB_FRAMES as f64;
         self.acc = 0.0;
         self.n = 0;
@@ -349,10 +352,50 @@ impl KCore {
             i = if i == 0 { SHORT_TERM_SUBS - 1 } else { i - 1 };
             msum += self.ring[i];
         }
-        let ssum: f64 = self.ring.iter().sum();
         self.m_pow = msum / MOMENTARY_SUBS as f64;
-        self.s_pow = ssum / SHORT_TERM_SUBS as f64;
+        if short_term {
+            let ssum: f64 = self.ring.iter().sum();
+            self.s_pow = ssum / SHORT_TERM_SUBS as f64;
+        }
         for ch in self.f.iter_mut() { for b in ch.iter_mut() { b.flush(); } }
+    }
+    /// Batch-process a stereo or mono signal in exact 10 ms sub-slices, keeping biquad state in
+    /// local registers and running one filter pair on mono (`L == R`). Bit-exact to [Self::push].
+    fn process_batch(&mut self, l: &[f32], r: &[f32], mono: bool, short_term: bool, mut on_sub: impl FnMut(&Self)) {
+        let n = l.len().min(r.len());
+        let mut off = 0;
+        while off < n {
+            let take = (n - off).min(SUB_FRAMES - self.n);
+            let mut acc = self.acc;
+            if mono {
+                let [mut a, mut b] = self.f[0];
+                for &x in &l[off..off + take] {
+                    let y = b.run(a.run(sane(x) as f64));
+                    let yy = y * y;
+                    // Exact IEEE-754 identity: yy + yy == 2.0 * yy (exponent increment only).
+                    acc += yy + yy;
+                }
+                self.f[0] = [a, b];
+                self.f[1] = [a, b];
+            } else {
+                let [mut a0, mut b0] = self.f[0];
+                let [mut a1, mut b1] = self.f[1];
+                for (&xl, &xr) in l[off..off + take].iter().zip(&r[off..off + take]) {
+                    let yl = b0.run(a0.run(sane(xl) as f64));
+                    let yr = b1.run(a1.run(sane(xr) as f64));
+                    acc += yl * yl + yr * yr;
+                }
+                self.f[0] = [a0, b0];
+                self.f[1] = [a1, b1];
+            }
+            self.acc = acc;
+            self.n += take;
+            off += take;
+            if self.n == SUB_FRAMES {
+                self.end_sub_inner(short_term);
+                on_sub(self);
+            }
+        }
     }
 }
 
@@ -423,9 +466,8 @@ impl Hist {
         for b in bins.iter() {
             if b.n == 0 { continue; }
             cum += b.n as u64;
-            let l = power_to_lufs(b.e / b.n as f64);
-            if lo.is_none() && cum >= r_lo { lo = Some(l); }
-            if cum >= r_hi { hi = Some(l); break; }
+            if lo.is_none() && cum >= r_lo { lo = Some(power_to_lufs(b.e / b.n as f64)); }
+            if cum >= r_hi { hi = Some(power_to_lufs(b.e / b.n as f64)); break; }
         }
         Some((hi? - lo?).max(0.0))
     }
@@ -661,6 +703,75 @@ impl LoudnessMeter {
     pub fn gating_blocks(&self) -> u64 { self.hist_i.total_n }
 }
 
+/// Offline batch loudness metrics (bit-identical to [LoudnessMeter] + flushed [StereoTruePeak]).
+#[derive(Clone, Copy, Debug)]
+pub struct OfflineLoudness {
+    pub integrated: f32,
+    pub loudness_range: f32,
+    pub momentary_max: f32,
+    pub short_term_max: f32,
+    /// Linear true-peak (max over both channels, flushed with 12 zeros).
+    pub true_peak_lin: f32,
+}
+
+/// Integrated loudness (LUFS, [LUFS_NONE] if below the -70 LUFS gate) computed offline without
+/// true-peak FIR, short-term LRA histogram, or periodic 1 Hz rescans. Bit-identical to
+/// [LoudnessMeter::integrated].
+pub fn integrated_lufs_offline(l: &[f32], r: &[f32], mono: bool) -> f32 {
+    let mut core = KCore::new();
+    let mut hist_i = Hist::new();
+    let mut run_subs = 0u64;
+    let ms = MOMENTARY_SUBS as u64;
+    let hop = SUBS_PER_SLICE as u64;
+    core.process_batch(l, r, mono, false, |c| {
+        run_subs += 1;
+        if run_subs >= ms && (run_subs - ms).is_multiple_of(hop) { hist_i.add(c.m_pow); }
+    });
+    lufs_f32(hist_i.integrated().unwrap_or(f64::NEG_INFINITY))
+}
+
+/// Full offline loudness and flushed true-peak measurement (no 1 Hz histogram rescans, single
+/// true-peak pass with block-peak skipping, and single-channel fast path when `mono`).
+pub fn measure_offline(l: &[f32], r: &[f32], mono: bool) -> OfflineLoudness {
+    let mut core = KCore::new();
+    let mut hist_i = Hist::new();
+    let mut hist_s = Hist::new();
+    let mut run_subs = 0u64;
+    let (mut m_max, mut s_max) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let (ms, ss, hop) = (MOMENTARY_SUBS as u64, SHORT_TERM_SUBS as u64, SUBS_PER_SLICE as u64);
+    core.process_batch(l, r, mono, true, |c| {
+        run_subs += 1;
+        if run_subs >= ms {
+            let ml = power_to_lufs(c.m_pow);
+            if ml > m_max { m_max = ml; }
+            if (run_subs - ms).is_multiple_of(hop) { hist_i.add(c.m_pow); }
+        }
+        if run_subs >= ss {
+            let sl = power_to_lufs(c.s_pow);
+            if sl > s_max { s_max = sl; }
+            if (run_subs - ss).is_multiple_of(hop) { hist_s.add(c.s_pow); }
+        }
+    });
+    let n = l.len().min(r.len());
+    let zeros = [0.0f32; TP_TAPS_PER_PHASE];
+    let tp = if mono {
+        let mut t = TruePeakInterpolator::new();
+        let m = t.block_max_above(&l[..n], 0.0);
+        t.block_max_above(&zeros, m)
+    } else {
+        let mut t = StereoTruePeak::new();
+        let m = t.block_max_above(&l[..n], &r[..n], 0.0);
+        t.block_max_above(&zeros, &zeros, m)
+    };
+    OfflineLoudness {
+        integrated: lufs_f32(hist_i.integrated().unwrap_or(f64::NEG_INFINITY)),
+        loudness_range: lufs_f32(hist_s.lra().unwrap_or(f64::NEG_INFINITY)),
+        momentary_max: lufs_f32(m_max),
+        short_term_max: lufs_f32(s_max),
+        true_peak_lin: tp,
+    }
+}
+
 // =====================================================================================
 // TruePeakLimiter
 // =====================================================================================
@@ -876,6 +987,43 @@ impl TruePeakLimiter {
     pub fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
         self.begin_block();
         let n = l.len().min(r.len());
+        if n > 0
+            && self.env == 1.0
+            && self.avg_nonunity == 0
+            && (self.dq_len == 0 || self.dq_val[self.dq_head] == 1.0)
+        {
+            // Quiet-block fast path: when every sample in the 11-sample FIR history and this block
+            // is finite and <= ceil_det / TP_MAX_GAIN, no true-peak estimate can exceed ceil_det,
+            // so gain stays at 1.0 for the whole block (bit-exact to running tick() per sample).
+            let lim = self.ceil_det / TP_MAX_GAIN;
+            if self.det.l.hist_peak() <= lim
+                && self.det.r.hist_peak() <= lim
+                && l[..n].iter().all(|&v| v.abs() <= lim)
+                && r[..n].iter().all(|&v| v.abs() <= lim)
+            {
+                self.det.l.skip_slice(&l[..n]);
+                self.det.r.skip_slice(&r[..n]);
+                self.t += n as u64;
+                self.dq_head = 0;
+                self.dq_len = 1;
+                self.dq_val[0] = 1.0;
+                self.dq_idx[0] = self.t - 1;
+                self.avg_pos = (self.avg_pos + n) % LIM_AVG_LEN;
+                let mut p = self.dl_pos;
+                for i in 0..n {
+                    let (x, y) = (l[i], r[i]);
+                    l[i] = self.dl[0][p];
+                    r[i] = self.dl[1][p];
+                    self.dl[0][p] = x;
+                    self.dl[1][p] = y;
+                    p += 1;
+                    if p == LIM_LATENCY { p = 0; }
+                }
+                self.dl_pos = p;
+                self.end_block(n);
+                return;
+            }
+        }
         for (a, b) in l[..n].iter_mut().zip(r[..n].iter_mut()) {
             let (x, y) = self.tick(*a, *b);
             *a = x;
@@ -1065,6 +1213,8 @@ pub struct LoudnessMaster {
     fade: u32,
     /// Samples to stay muted after a switch before fading in (see `process`).
     hold: u32,
+    /// Offline renderer: AutoRide is never engaged, so skip keeping its K-weighting warm.
+    skip_idle_ride: bool,
 }
 
 impl LoudnessMaster {
@@ -1085,6 +1235,7 @@ impl LoudnessMaster {
             lim_running: false,
             fade: SWITCH_FADE_FRAMES,
             hold: 0,
+            skip_idle_ride: false,
         };
         s.sync_params();
         s.act_ride = s.req_ride;
@@ -1119,14 +1270,24 @@ impl LoudnessMaster {
         self.req_ride = pb.get(p::RIDE_ON) >= 0.5;
     }
 
+    /// Offline mode: skip keeping [AutoRide]'s short-term K-weighting warm while AutoRide is off.
+    pub(crate) fn set_offline(&mut self) { self.skip_idle_ride = true; }
+
     /// Process the Stream bus in place (planar stereo, any length; unequal lengths use the shorter).
     pub fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
         self.sync_params();
         let n = l.len().min(r.len());
         let (l, r) = (&mut l[..n], &mut r[..n]);
         if !self.act_ride && !self.act_lim && !self.lim_running && !self.is_switching() {
+            if self.skip_idle_ride { return; }
             // Fully bypassed: measure only (keeps the ride's S warm); the buffer is never written.
             for (&a, &b) in l.iter().zip(r.iter()) { self.ride.tick(a, b, false); }
+            self.publish();
+            return;
+        }
+        if self.skip_idle_ride && !self.act_ride && !self.req_ride && self.act_lim && self.lim_running && !self.is_switching() {
+            // Steady limiter-only offline render: bypass AutoRide and per-sample switching checks.
+            self.lim.process(l, r);
             self.publish();
             return;
         }
@@ -1305,5 +1466,56 @@ mod tests {
             let want = hist[lo..].iter().copied().fold(f32::INFINITY, f32::min);
             assert_eq!(got, want);
         }
+    }
+
+    #[test]
+    fn loud_offline_and_quiet_limiter_match_reference_bit_for_bit() {
+        let n = 4 * FS;
+        let l: Vec<f32> = (0..n).map(|i| {
+            let t = i as f32 / FS as f32;
+            let amp = if i < FS { 0.05 } else if i < 2 * FS { 0.85 } else if i < 3 * FS { 0.08 } else { 0.4 };
+            amp * (2.0 * std::f32::consts::PI * 330.0 * t).sin()
+        }).collect();
+        let r: Vec<f32> = (0..n).map(|i| {
+            let t = i as f32 / FS as f32;
+            let amp = if i < FS { 0.04 } else if i < 2 * FS { 0.75 } else if i < 3 * FS { 0.06 } else { 0.35 };
+            amp * (2.0 * std::f32::consts::PI * 510.0 * t + 0.4).sin()
+        }).collect();
+
+        // Offline measurement matches LoudnessMeter + StereoTruePeak bit-for-bit (stereo and mono).
+        for (mono, sr) in [(false, &r[..]), (true, &l[..])] {
+            let mut m = LoudnessMeter::new(None);
+            for (bl, br) in l.chunks(4800).zip(sr.chunks(4800)) { m.process(bl, br); }
+            m.refresh();
+            let mut tp = StereoTruePeak::new();
+            let mut want_tp = 0.0f32;
+            for (&a, &b) in l.iter().zip(sr) { want_tp = want_tp.max(tp.push(a, b)); }
+            for _ in 0..TP_TAPS_PER_PHASE { want_tp = want_tp.max(tp.push(0.0, 0.0)); }
+
+            let got = measure_offline(&l, sr, mono);
+            assert_eq!(got.integrated.to_bits(), m.integrated().to_bits(), "mono={mono}");
+            assert_eq!(got.loudness_range.to_bits(), m.loudness_range().to_bits(), "mono={mono}");
+            assert_eq!(got.momentary_max.to_bits(), m.momentary_max().to_bits(), "mono={mono}");
+            assert_eq!(got.short_term_max.to_bits(), m.short_term_max().to_bits(), "mono={mono}");
+            assert_eq!(got.true_peak_lin.to_bits(), want_tp.to_bits(), "mono={mono}");
+            assert_eq!(integrated_lufs_offline(&l, sr, mono).to_bits(), m.integrated().to_bits(), "mono={mono}");
+        }
+
+        // TruePeakLimiter::process quiet-block fast path matches per-sample tick() bit-for-bit.
+        let (mut fl, mut fr) = (l.clone(), r.clone());
+        let (mut nl, mut nr) = (l.clone(), r.clone());
+        let (mut fast, mut naive) = (TruePeakLimiter::new(), TruePeakLimiter::new());
+        for (bl, br) in fl.chunks_mut(BLOCK_FRAMES).zip(fr.chunks_mut(BLOCK_FRAMES)) {
+            fast.process(bl, br);
+        }
+        for (bl, br) in nl.chunks_mut(BLOCK_FRAMES).zip(nr.chunks_mut(BLOCK_FRAMES)) {
+            naive.begin_block();
+            for (a, b) in bl.iter_mut().zip(br.iter_mut()) {
+                (*a, *b) = naive.tick(*a, *b);
+            }
+            naive.end_block(bl.len());
+        }
+        assert!(fl.iter().zip(&nl).all(|(a, b)| a.to_bits() == b.to_bits()));
+        assert!(fr.iter().zip(&nr).all(|(a, b)| a.to_bits() == b.to_bits()));
     }
 }

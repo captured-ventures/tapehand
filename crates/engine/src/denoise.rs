@@ -190,6 +190,10 @@ pub static DENOISE_SECTIONS: [(&str, &[usize]); 2] = [
 /// cold thread, nothing on a warm one). Call it ONCE on the engine thread before its processing
 /// loop; after that [VoiceClean]'s \`process\` allocates nothing on that thread.
 pub fn warm_up_thread() {
+    thread_local! {
+        static WARMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if WARMED.with(|w| w.replace(true)) { return; }
     let mut st = DenoiseState::new();
     let mut inp = [0.0f32; FRAME];
     let mut out = [0.0f32; FRAME];
@@ -266,6 +270,7 @@ pub struct VoiceClean {
     outb: Frame2,
     res: Frame2,
     fo: [Box<[f32]>; 2],
+    fo_head: usize,
     fo_len: usize,
     /// [AudioEffect::set_variable_blocks] was called: the FIFOs hold one frame between calls.
     variable: bool,
@@ -330,6 +335,7 @@ impl VoiceClean {
             outb: [[0.0; FRAME]; 2],
             res: [[0.0; FRAME]; 2],
             fo: [vec![0.0; FO_CAP].into_boxed_slice(), vec![0.0; FO_CAP].into_boxed_slice()],
+            fo_head: 0,
             fo_len: 0,
             variable: false,
             en_s: 1.0,
@@ -543,8 +549,38 @@ impl VoiceClean {
         std::mem::swap(&mut self.dry, &mut self.cur);
     }
 
+    /// Push `FRAME` samples from `self.res` into the ring output FIFO (no shifting).
+    fn fo_push_res(&mut self) {
+        const MASK: usize = FO_CAP - 1;
+        let tail = (self.fo_head + self.fo_len) & MASK;
+        let first = FRAME.min(FO_CAP - tail);
+        for c in 0..2 {
+            self.fo[c][tail..tail + first].copy_from_slice(&self.res[c][..first]);
+            if first < FRAME {
+                self.fo[c][..FRAME - first].copy_from_slice(&self.res[c][first..]);
+            }
+        }
+        self.fo_len += FRAME;
+    }
+
+    /// Prepend `d` leading zeros in front of the ring output FIFO (called at most once).
+    fn fo_prepend_zeros(&mut self, d: usize) {
+        if d == 0 { return; }
+        const MASK: usize = FO_CAP - 1;
+        self.fo_head = self.fo_head.wrapping_sub(d) & MASK;
+        let first = d.min(FO_CAP - self.fo_head);
+        for c in 0..2 {
+            self.fo[c][self.fo_head..self.fo_head + first].fill(0.0);
+            if first < d {
+                self.fo[c][..d - first].fill(0.0);
+            }
+        }
+        self.fo_len += d;
+    }
+
     /// At most MAX_BLOCK_FRAMES samples: FIFO in, whole frames through run_frame, FIFO out.
     fn process_chunk(&mut self, l: &mut [f32], r: &mut [f32]) {
+        const MASK: usize = FO_CAP - 1;
         let n = l.len();
         let mut i = 0;
         while i < n {
@@ -559,9 +595,7 @@ impl VoiceClean {
                 self.fin_fill = 0;
                 // Bound: fo_len + fin_fill is 0 or FRAME between calls, so fo_len stays
                 // <= FRAME + MAX_BLOCK_FRAMES < FO_CAP here.
-                let at = self.fo_len;
-                for c in 0..2 { self.fo[c][at..at + FRAME].copy_from_slice(&self.res[c]); }
-                self.fo_len += FRAME;
+                self.fo_push_res();
             }
         }
         if self.fo_len < n {
@@ -570,15 +604,17 @@ impl VoiceClean {
             // forever: each call adds n to it and removes n, and since fin_fill <= FRAME - 1
             // the output FIFO can never run dry again.
             let d = FRAME - self.fin_fill + n - self.fo_len;
-            for c in 0..2 {
-                self.fo[c].copy_within(0..self.fo_len, d);
-                self.fo[c][..d].fill(0.0);
-            }
-            self.fo_len += d;
+            self.fo_prepend_zeros(d);
         }
-        l.copy_from_slice(&self.fo[0][..n]);
-        r.copy_from_slice(&self.fo[1][..n]);
-        for c in 0..2 { self.fo[c].copy_within(n..self.fo_len, 0); }
+        let head = self.fo_head;
+        let first = n.min(FO_CAP - head);
+        l[..first].copy_from_slice(&self.fo[0][head..head + first]);
+        r[..first].copy_from_slice(&self.fo[1][head..head + first]);
+        if first < n {
+            l[first..].copy_from_slice(&self.fo[0][..n - first]);
+            r[first..].copy_from_slice(&self.fo[1][..n - first]);
+        }
+        self.fo_head = (head + n) & MASK;
         self.fo_len -= n;
     }
 }
@@ -605,12 +641,10 @@ impl AudioEffect for VoiceClean {
         // one-time pad in process_chunk reaches, set up front): from now on the output FIFO
         // holds at least n + 1 samples after taking in any n, so it never pads again.
         let d = FRAME.saturating_sub(self.fo_len + self.fin_fill);
-        for c in 0..2 {
-            self.fo[c].copy_within(0..self.fo_len, d);
-            self.fo[c][..d].fill(0.0);
-        }
-        self.fo_len += d;
+        self.fo_prepend_zeros(d);
     }
+
+    fn warm_up(&self) { warm_up_thread(); }
 }
 
 #[cfg(test)]

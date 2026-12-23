@@ -648,6 +648,16 @@ impl Channel {
     fn new(id: ChannelId, shared: Arc<ChannelShared>) -> Self {
         let mut spare_lines = Vec::with_capacity(MAX_INSERTS);
         for _ in 0..MAX_INSERTS { spare_lines.push(BypassLine::new()); }
+        Self::build(id, shared, spare_lines, true)
+    }
+
+    /// Offline strip: skips the 512 KB bypass-line pool and live resampler scratch (bypass lines
+    /// are allocated on demand by [offline::Renderer] only when a latent insert is bypassed).
+    fn new_offline(id: ChannelId, shared: Arc<ChannelShared>) -> Self {
+        Self::build(id, shared, Vec::new(), false)
+    }
+
+    fn build(id: ChannelId, shared: Arc<ChannelShared>, spare_lines: Vec<BypassLine>, live_scratch: bool) -> Self {
         Self {
             id,
             input: None,
@@ -669,8 +679,8 @@ impl Channel {
             fill_ema: 0.0,
             rs_pos: 0.0,
             hist: [[0.0; 2]; 3],
-            wl: vec![0.0; BLOCK_FRAMES + 16],
-            wr: vec![0.0; BLOCK_FRAMES + 16],
+            wl: if live_scratch { vec![0.0; BLOCK_FRAMES + 16] } else { Vec::new() },
+            wr: if live_scratch { vec![0.0; BLOCK_FRAMES + 16] } else { Vec::new() },
             left: vec![0.0; BLOCK_FRAMES],
             right: vec![0.0; BLOCK_FRAMES],
             sends: [SendState::default(); MAX_BUSES],
@@ -1004,11 +1014,11 @@ impl Bus {
 
     /// What the sends make of the bus, into `bed`: its bed through its shelves (own duck amount),
     /// plus direct, through its inserts.
-    fn sum(&mut self, detector: &DuckDetector, any_direct: bool, fx_l: &mut [f32], fx_r: &mut [f32]) {
+    fn sum(&mut self, detector: &DuckDetector, any_direct: bool, warm_shelves: bool, fx_l: &mut [f32], fx_r: &mut [f32]) {
         let n = fx_l.len();
         let tgt = if self.ducked { 1.0 } else { 0.0 };
-        self.shelves.apply_chunk(detector, &mut self.bed_l[..n], &mut self.bed_r[..n], &mut self.duck_amt, tgt);
-        self.shelves.sanitize();
+        self.shelves.apply_chunk_inner(detector, &mut self.bed_l[..n], &mut self.bed_r[..n], &mut self.duck_amt, tgt, warm_shelves);
+        if warm_shelves { self.shelves.sanitize(); }
         if any_direct {
             add_into(&mut self.bed_l[..n], &mut self.bed_r[..n], &self.direct_l[..n], &self.direct_r[..n]);
         }
@@ -1071,8 +1081,13 @@ struct EngineState {
     /// STREAM loudness master (auto-ride -> true-peak limiter), at the insertion point between
     /// the master fader / pre-clip meter and the soft clip. Defaults (both off) are a no-op.
     loudness: Box<LoudnessMaster>,
-    /// EBU-mode loudness meter on the STREAM output (post soft clip). Read-only.
-    loud_meter: Box<LoudnessMeter>,
+    /// EBU-mode loudness meter on the STREAM output (post soft clip). Read-only; None offline.
+    loud_meter: Option<Box<LoudnessMeter>>,
+    /// Update live UI meters & mono hints (false in offline::Renderer, where nothing reads them).
+    live_meters: bool,
+    /// True whenever the ducker shelves must stay warm across silent blocks (always true live;
+    /// offline sets it only when a mic/key track exists or is scheduled).
+    ducker_warm: bool,
 }
 
 impl EngineState {
@@ -1087,6 +1102,15 @@ impl EngineState {
 
     /// `loudness` / `loud_meter` are built on the caller's thread (they allocate) and moved in.
     fn with_loudness(ducker: MsDucker, loudness: Box<LoudnessMaster>, loud_meter: Box<LoudnessMeter>) -> Self {
+        Self::build(ducker, loudness, Some(loud_meter), true)
+    }
+
+    /// Offline engine state: skips the unread live loudness meter and UI peak/RMS meters.
+    fn offline(ducker: MsDucker, loudness: Box<LoudnessMaster>) -> Self {
+        Self::build(ducker, loudness, None, false)
+    }
+
+    fn build(ducker: MsDucker, loudness: Box<LoudnessMaster>, loud_meter: Option<Box<LoudnessMeter>>, live_meters: bool) -> Self {
         let (detector, stream_shelves) = ducker.into_parts();
         let mut buses = Vec::with_capacity(MAX_BUSES);
         for b in 0..MAX_BUSES { buses.push(Bus::new(b == 0)); }
@@ -1117,6 +1141,8 @@ impl EngineState {
             rms_alpha: 1.0 - (-(BLOCK_FRAMES as f32 / SAMPLE_RATE as f32) / RMS_TAU_S).exp(),
             loudness,
             loud_meter,
+            live_meters,
+            ducker_warm: live_meters,
         }
     }
 
@@ -1164,7 +1190,14 @@ impl EngineState {
             Command::SetPan(id, p) => { if let Some(c) = self.ch_mut(id) { c.pan = p.clamp(-1.0, 1.0); c.pan_glide = Glide::default(); } None }
             Command::SetMute(id, m) => { if let Some(c) = self.ch_mut(id) { c.mute = m; } None }
             Command::SetSolo(id, s) => { if let Some(c) = self.ch_mut(id) { c.solo = s; } None }
-            Command::SetMic(id, m) => { if let Some(c) = self.ch_mut(id) { c.mic = m; c.route_changed(); } None }
+            Command::SetMic(id, m) => {
+                if let Some(c) = self.ch_mut(id) {
+                    c.mic = m;
+                    c.route_changed();
+                    if m { self.ducker_warm = true; }
+                }
+                None
+            }
             Command::SetDuck(id, d) => { if let Some(c) = self.ch_mut(id) { c.duck = d; c.route_changed(); } None }
             Command::InsertEffect(id, idx, fx) => match self.ch_mut(id) {
                 Some(c) if c.inserts.len() < c.inserts.capacity() => {
@@ -1341,16 +1374,23 @@ impl EngineState {
         let cue_mode = self.solo_mode == SoloMode::Cue;
         let solo_gate = any_solo && !cue_mode;
         let any_cue = any_solo && cue_mode;
+        let any_direct = self.channels.iter().any(|c| c.bed_frac != 1.0 || c.bed_target() != 1.0);
+        let any_key = self.channels.iter().any(|c| c.key_frac != 0.0 || c.key_target() != 0.0);
         self.mix_l[..n].fill(0.0);
         self.mix_r[..n].fill(0.0);
-        self.key_l[..n].fill(0.0);
-        self.key_r[..n].fill(0.0);
-        self.direct_l[..n].fill(0.0);
-        self.direct_r[..n].fill(0.0);
-        // Direct is only added when some channel routes (or is fading) there, so the default (no
-        // mic, all ducked) master stays bit-identical to the plain channel sum.
-        let any_direct = self.channels.iter().any(|c| c.bed_frac != 1.0 || c.bed_target() != 1.0);
+        if any_key || !self.detector.is_idle() {
+            self.key_l[..n].fill(0.0);
+            self.key_r[..n].fill(0.0);
+        }
+        if any_direct {
+            self.direct_l[..n].fill(0.0);
+            self.direct_r[..n].fill(0.0);
+        }
         let (target_frames, max_frames, alpha) = (self.target_frames, self.max_frames, self.rms_alpha);
+        let live_meters = self.live_meters;
+        // Live / test rigs may inspect `interleaved` even without attached output rings; offline
+        // Renderer reads planar `mix_l`/`mix_r` (and `bed_l`/`bed_r`) directly.
+        let has_outputs = live_meters || !self.outputs.is_empty();
         // Non-Stream buses that run this block (on, or fading out).
         let mut run = [false; MAX_BUSES];
         for (b, bus) in self.buses.iter_mut().enumerate().skip(1) {
@@ -1358,8 +1398,10 @@ impl EngineState {
             if run[b] {
                 bus.bed_l[..n].fill(0.0);
                 bus.bed_r[..n].fill(0.0);
-                bus.direct_l[..n].fill(0.0);
-                bus.direct_r[..n].fill(0.0);
+                if any_direct {
+                    bus.direct_l[..n].fill(0.0);
+                    bus.direct_r[..n].fill(0.0);
+                }
             }
         }
         let monitor = BusId::MONITOR.index();
@@ -1519,7 +1561,7 @@ impl EngineState {
             // ---- capture compensation, then the input mode (top of the strip: before the taps,
             // inserts and meters). The mono hint looks at the compensated input, before the mode.
             ch.apply_boost_frames(n);
-            ch.hint_block(n);
+            if live_meters { ch.hint_block(n); }
             ch.apply_input_mode(n);
 
             // ---- send taps: copy only what a live send on a running bus uses
@@ -1543,12 +1585,13 @@ impl EngineState {
 
             // ---- inserts (planar, in place); bypass keeps a latent insert's delay
             let latency = ch.run_inserts(n);
-            ch.shared.latency.store(latency, Ordering::Relaxed);
-
-            // ---- pre-fader peak
-            let m = &ch.shared.meters;
-            m.peak_pre[0].fetch_max_pos(peak(&ch.left[..n]));
-            m.peak_pre[1].fetch_max_pos(peak(&ch.right[..n]));
+            if live_meters {
+                ch.shared.latency.store(latency, Ordering::Relaxed);
+                // ---- pre-fader peak
+                let m = &ch.shared.meters;
+                m.peak_pre[0].fetch_max_pos(peak(&ch.left[..n]));
+                m.peak_pre[1].fetch_max_pos(peak(&ch.right[..n]));
+            }
             if need_pre {
                 ch.pre_l[..n].copy_from_slice(&ch.left[..n]);
                 ch.pre_r[..n].copy_from_slice(&ch.right[..n]);
@@ -1569,13 +1612,15 @@ impl EngineState {
             ch.gate = gate;
 
             // ---- post meters + sum
-            let m = &ch.shared.meters;
-            m.peak[0].fetch_max_pos(peak(&ch.left[..n]));
-            m.peak[1].fetch_max_pos(peak(&ch.right[..n]));
-            ch.ms[0] += alpha * (mean_sq(&ch.left[..n]) - ch.ms[0]);
-            ch.ms[1] += alpha * (mean_sq(&ch.right[..n]) - ch.ms[1]);
-            m.rms[0].store(ch.ms[0].sqrt());
-            m.rms[1].store(ch.ms[1].sqrt());
+            if live_meters {
+                let m = &ch.shared.meters;
+                m.peak[0].fetch_max_pos(peak(&ch.left[..n]));
+                m.peak[1].fetch_max_pos(peak(&ch.right[..n]));
+                ch.ms[0] += alpha * (mean_sq(&ch.left[..n]) - ch.ms[0]);
+                ch.ms[1] += alpha * (mean_sq(&ch.right[..n]) - ch.ms[1]);
+                m.rms[0].store(ch.ms[0].sqrt());
+                m.rms[1].store(ch.ms[1].sqrt());
+            }
             // ---- route: mic -> key + direct (never ducked); duck -> bed; else -> direct.
             // Post-fader, so a muted / soloed-out mic adds silence to the key and doesn't duck.
             // Steady strips take the plain adds (bit-identical to unsmoothed routing); a strip
@@ -1684,12 +1729,17 @@ impl EngineState {
         // keeps its state coherent); each bus's shelves apply it times the bus's duck amount
         // (STREAM at amount 1.0 is bit-exact the single-bus ducker; amount 0 is bit-exact
         // passthrough), then bed + direct
-        self.detector.detect_block(&self.key_l[..n], &self.key_r[..n]);
+        if any_key || !self.detector.is_idle() {
+            self.detector.detect_block(&self.key_l[..n], &self.key_r[..n]);
+        } else {
+            self.detector.skip_silent_block(n, live_meters);
+        }
+        let warm_shelves = self.ducker_warm;
         {
             let sb = &mut self.buses[0];
             let tgt = if sb.ducked { 1.0 } else { 0.0 };
-            sb.shelves.apply_chunk(&self.detector, &mut self.mix_l[..n], &mut self.mix_r[..n], &mut sb.duck_amt, tgt);
-            sb.shelves.sanitize();
+            sb.shelves.apply_chunk_inner(&self.detector, &mut self.mix_l[..n], &mut self.mix_r[..n], &mut sb.duck_amt, tgt, warm_shelves);
+            if warm_shelves { sb.shelves.sanitize(); }
         }
         if any_direct {
             add_into(&mut self.mix_l[..n], &mut self.mix_r[..n], &self.direct_l[..n], &self.direct_r[..n]);
@@ -1698,7 +1748,7 @@ impl EngineState {
         // on STREAM; the return itself isn't (a voice's reverb is not music)
         for (b, bus) in self.buses.iter_mut().enumerate().skip(1) {
             if !run[b] || !bus.returns { continue; }
-            bus.sum(&self.detector, any_direct, &mut self.fx_l[..n], &mut self.fx_r[..n]);
+            bus.sum(&self.detector, any_direct, warm_shelves, &mut self.fx_l[..n], &mut self.fx_r[..n]);
             bus.fade(n);
             add_into(&mut self.mix_l[..n], &mut self.mix_r[..n], &bus.bed_l[..n], &bus.bed_r[..n]);
         }
@@ -1719,34 +1769,48 @@ impl EngineState {
         }
         self.buses[0].gate = gate1;
         let mm = shared.master();
-        mm.peak_pre[0].fetch_max_pos(peak(&self.mix_l[..n]));
-        mm.peak_pre[1].fetch_max_pos(peak(&self.mix_r[..n]));
+        if live_meters {
+            mm.peak_pre[0].fetch_max_pos(peak(&self.mix_l[..n]));
+            mm.peak_pre[1].fetch_max_pos(peak(&self.mix_r[..n]));
+        }
         // ======== LOUDNESS MASTER INSERTION POINT (STREAM only) ========
         // On self.mix_l / self.mix_r (post master fader, pre soft clip): the loudness auto-ride
         // gain, then the true-peak limiter (crate::loudness). With both off (the defaults) the
         // buffer is not touched, so STREAM stays bit-identical to the pre-bus engine (legacy_v1
         // property tests). Its latency (0 <-> LIM_LATENCY) changes only mid-switch: republish.
         self.loudness.process(&mut self.mix_l[..n], &mut self.mix_r[..n]);
-        shared.bus_latency[0].store(self.loudness.latency() as u32, Ordering::Relaxed);
-        let mut clipped = 0u64;
-        for i in 0..n {
-            let (l, cl) = soft_clip(self.mix_l[i]);
-            let (r, cr) = soft_clip(self.mix_r[i]);
-            clipped += cl as u64 + cr as u64;
-            self.mix_l[i] = l;
-            self.mix_r[i] = r;
-            self.interleaved[i * 2] = l;
-            self.interleaved[i * 2 + 1] = r;
+        if live_meters { shared.bus_latency[0].store(self.loudness.latency() as u32, Ordering::Relaxed); }
+        let any_hot = self.mix_l[..n].iter().chain(&self.mix_r[..n]).any(|&x| !(x.abs() <= SOFT_CLIP_KNEE));
+        if any_hot {
+            let mut clipped = 0u64;
+            for i in 0..n {
+                let (l, cl) = soft_clip(self.mix_l[i]);
+                let (r, cr) = soft_clip(self.mix_r[i]);
+                clipped += cl as u64 + cr as u64;
+                self.mix_l[i] = l;
+                self.mix_r[i] = r;
+                if has_outputs {
+                    self.interleaved[i * 2] = l;
+                    self.interleaved[i * 2 + 1] = r;
+                }
+            }
+            if clipped > 0 { shared.clipped_samples.fetch_add(clipped, Ordering::Relaxed); }
+        } else if has_outputs {
+            for i in 0..n {
+                self.interleaved[i * 2] = self.mix_l[i];
+                self.interleaved[i * 2 + 1] = self.mix_r[i];
+            }
         }
-        if clipped > 0 { shared.clipped_samples.fetch_add(clipped, Ordering::Relaxed); }
-        mm.peak[0].fetch_max_pos(peak(&self.mix_l[..n]));
-        mm.peak[1].fetch_max_pos(peak(&self.mix_r[..n]));
-        self.master_ms[0] += alpha * (mean_sq(&self.mix_l[..n]) - self.master_ms[0]);
-        self.master_ms[1] += alpha * (mean_sq(&self.mix_r[..n]) - self.master_ms[1]);
-        mm.rms[0].store(self.master_ms[0].sqrt());
-        mm.rms[1].store(self.master_ms[1].sqrt());
+        if live_meters {
+            mm.peak[0].fetch_max_pos(peak(&self.mix_l[..n]));
+            mm.peak[1].fetch_max_pos(peak(&self.mix_r[..n]));
+            self.master_ms[0] += alpha * (mean_sq(&self.mix_l[..n]) - self.master_ms[0]);
+            self.master_ms[1] += alpha * (mean_sq(&self.mix_r[..n]) - self.master_ms[1]);
+            mm.rms[0].store(self.master_ms[0].sqrt());
+            mm.rms[1].store(self.master_ms[1].sqrt());
+        }
         // EBU-mode loudness of what STREAM actually sends (post clip).
-        self.loud_meter.process(&self.mix_l[..n], &self.mix_r[..n]);
+        if let Some(m) = self.loud_meter.as_mut() { m.process(&self.mix_l[..n], &self.mix_r[..n]); }
 
         // ---- the other buses: shelves (own duck amount) + direct -> inserts -> listen -> cue ->
         // fader -> soft clip -> meters -> interleave (a return is past its fader already)
@@ -1759,10 +1823,12 @@ impl EngineState {
                     // whole buffers: an idle bus reads as silence whatever the next block's size
                     bus.bed_l.fill(0.0);
                     bus.bed_r.fill(0.0);
-                    bus.interleaved.fill(0.0);
+                    if has_outputs { bus.interleaved.fill(0.0); }
                     bus.ms = [0.0; 2];
-                    bm.rms[0].store(0.0);
-                    bm.rms[1].store(0.0);
+                    if live_meters {
+                        bm.rms[0].store(0.0);
+                        bm.rms[1].store(0.0);
+                    }
                     bus.cue_frac = 0.0;
                     bus.idle = true;
                 }
@@ -1771,7 +1837,7 @@ impl EngineState {
             bus.idle = false;
             let mut pure_listen = false;
             if !bus.returns {
-                bus.sum(&self.detector, any_direct, &mut self.fx_l[..n], &mut self.fx_r[..n]);
+                bus.sum(&self.detector, any_direct, warm_shelves, &mut self.fx_l[..n], &mut self.fx_r[..n]);
                 // listen: another (lower) bus's final output; an idle bus reads as silence
                 let lt = match bus.listen {
                     Listen::Bus(x) if x.index() < b => {
@@ -1799,27 +1865,35 @@ impl EngineState {
                 // not clipped again, so "listen to STREAM" is bit-identical to STREAM.
                 pure_listen = bus.listen_frac == 1.0 && lt == 1.0 && bus.cue_frac == 0.0 && ct == 0.0 && unity;
             }
-            bm.peak_pre[0].fetch_max_pos(peak(&bus.bed_l[..n]));
-            bm.peak_pre[1].fetch_max_pos(peak(&bus.bed_r[..n]));
-            for i in 0..n {
-                let (l, r) = if pure_listen {
-                    (bus.bed_l[i], bus.bed_r[i])
-                } else {
+            if live_meters {
+                bm.peak_pre[0].fetch_max_pos(peak(&bus.bed_l[..n]));
+                bm.peak_pre[1].fetch_max_pos(peak(&bus.bed_r[..n]));
+            }
+            if !pure_listen && bus.bed_l[..n].iter().chain(&bus.bed_r[..n]).any(|&x| !(x.abs() <= SOFT_CLIP_KNEE)) {
+                for i in 0..n {
                     let l = soft_clip(bus.bed_l[i]).0;
                     let r = soft_clip(bus.bed_r[i]).0;
                     bus.bed_l[i] = l;
                     bus.bed_r[i] = r;
-                    (l, r)
-                };
-                bus.interleaved[i * 2] = l;
-                bus.interleaved[i * 2 + 1] = r;
+                    if has_outputs {
+                        bus.interleaved[i * 2] = l;
+                        bus.interleaved[i * 2 + 1] = r;
+                    }
+                }
+            } else if has_outputs {
+                for i in 0..n {
+                    bus.interleaved[i * 2] = bus.bed_l[i];
+                    bus.interleaved[i * 2 + 1] = bus.bed_r[i];
+                }
             }
-            bm.peak[0].fetch_max_pos(peak(&bus.bed_l[..n]));
-            bm.peak[1].fetch_max_pos(peak(&bus.bed_r[..n]));
-            bus.ms[0] += alpha * (mean_sq(&bus.bed_l[..n]) - bus.ms[0]);
-            bus.ms[1] += alpha * (mean_sq(&bus.bed_r[..n]) - bus.ms[1]);
-            bm.rms[0].store(bus.ms[0].sqrt());
-            bm.rms[1].store(bus.ms[1].sqrt());
+            if live_meters {
+                bm.peak[0].fetch_max_pos(peak(&bus.bed_l[..n]));
+                bm.peak[1].fetch_max_pos(peak(&bus.bed_r[..n]));
+                bus.ms[0] += alpha * (mean_sq(&bus.bed_l[..n]) - bus.ms[0]);
+                bus.ms[1] += alpha * (mean_sq(&bus.bed_r[..n]) - bus.ms[1]);
+                bm.rms[0].store(bus.ms[0].sqrt());
+                bm.rms[1].store(bus.ms[1].sqrt());
+            }
         }
 
         // ---- outputs: each pushes its bus, whole block or nothing (drop if the sink is behind);
@@ -3389,7 +3463,7 @@ mod bus_tests {
         let lpb = r.st.loudness.params().clone();
         lpb.set(lp::LIM_ON, 1.0);
         lpb.set(lp::RIDE_ON, 1.0);
-        let lctl = r.st.loud_meter.control().clone();
+        let lctl = r.st.loud_meter.as_ref().unwrap().control().clone();
         let (p0, mut c0) = tapehand_core::stereo_ring(BLOCK_FRAMES * 4);
         let (p1, mut c1) = tapehand_core::stereo_ring(BLOCK_FRAMES * 4);
         r.cmd(Command::AddOutput(Box::new(Output { id: OutputId(1), producer: p0, shared: Arc::new(OutputShared::default()), bus: BusId::STREAM, prev_bus: None, scratch: vec![0.0; BLOCK_FRAMES * CHANNELS] })));
@@ -3909,7 +3983,7 @@ mod loudness_wiring_tests {
         let p = ParamBank::new(&LOUDNESS_PARAMS);
         let mb = MeterBank::new(&LOUDNESS_METERS);
         r.st.loudness = Box::new(LoudnessMaster::new(p.clone(), Some(mb.clone())));
-        r.st.loud_meter = Box::new(LoudnessMeter::new(Some(mb.clone())));
+        r.st.loud_meter = Some(Box::new(LoudnessMeter::new(Some(mb.clone()))));
         (r, p, mb)
     }
 
@@ -3983,8 +4057,8 @@ mod loudness_wiring_tests {
         let a = 10f64.powf(-23.0 / 20.0) as f32;
         r.tone(1, 1000.0, a, 1.0);
         let (l, rr) = r.run(1000);
-        r.st.loud_meter.refresh();
-        let m = &r.st.loud_meter;
+        let m = r.st.loud_meter.as_mut().unwrap();
+        m.refresh();
         near(m.integrated() as f64, -23.0, 0.1, "I");
         near(m.momentary() as f64, -23.0, 0.1, "M");
         near(m.short_term() as f64, -23.0, 0.1, "S");

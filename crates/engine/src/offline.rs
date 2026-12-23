@@ -22,7 +22,7 @@
 //! - Soft clip: **always on** (it is part of `process`). Exactly linear for |x| <= [SOFT_CLIP_KNEE]
 //!   (0.9, about -0.92 dBFS), so it only shapes samples that would otherwise reach full scale.
 //!   [Renderer::clipped_samples] counts the samples it touched.
-//! - The EBU loudness meter runs on the output (read-only, no effect on the audio).
+//! - The live EBU loudness meter and UI peak/RMS meters are off (nothing reads them offline).
 //! - The non-Stream buses are inactive and outputs are not used; the render is the STREAM mix.
 //!   A return bus ([Command::SetBusReturn]) is part of it.
 //!
@@ -164,8 +164,13 @@ impl BufferSource {
                 if samples.len() % 2 != 0 {
                     return Err(RenderError::LengthMismatch { left: samples.len().div_ceil(2), right: samples.len() / 2 });
                 }
-                let left = samples.iter().step_by(2).copied().collect();
-                let right = samples.iter().skip(1).step_by(2).copied().collect();
+                let frames = samples.len() / 2;
+                let mut left = Vec::with_capacity(frames);
+                let mut right = Vec::with_capacity(frames);
+                for f in samples.chunks_exact(2) {
+                    left.push(f[0]);
+                    right.push(f[1]);
+                }
                 Self::stereo(left, right)
             }
             n => Err(RenderError::UnsupportedChannels(n)),
@@ -250,7 +255,12 @@ impl Rendered {
     pub fn frames(&self) -> usize { self.left.len() }
     /// L, R, L, R, ...
     pub fn interleaved(&self) -> Vec<f32> {
-        self.left.iter().zip(&self.right).flat_map(|(&l, &r)| [l, r]).collect()
+        let mut out = Vec::with_capacity(self.left.len() * 2);
+        for (&l, &r) in self.left.iter().zip(&self.right) {
+            out.push(l);
+            out.push(r);
+        }
+        out
     }
 }
 
@@ -270,8 +280,6 @@ impl Rendered {
 pub struct Renderer {
     st: EngineState,
     shared: EngineShared,
-    /// Shared by the loudness master and the meter (kept to rebuild the master).
-    meters: Arc<MeterBank>,
     /// The voice ducker's parameters (the detector polls them once per block).
     ducker_params: Arc<ParamBank>,
     /// Which mix [Renderer::render_block] returns: STREAM (default) or a non-Stream bus.
@@ -315,13 +323,11 @@ impl Renderer {
     pub fn new() -> Self {
         let ducker_params = ParamBank::new(&DUCKER_PARAMS);
         let ducker = MsDucker::new(ducker_params.clone(), MeterBank::new(&DUCKER_METERS));
-        let meters = MeterBank::new(&LOUDNESS_METERS);
-        let loudness = Box::new(LoudnessMaster::new(ParamBank::new(&LOUDNESS_PARAMS), Some(meters.clone())));
-        let meter = Box::new(LoudnessMeter::new(Some(meters.clone())));
+        let mut loudness = Box::new(LoudnessMaster::new(ParamBank::new(&LOUDNESS_PARAMS), None));
+        loudness.set_offline();
         Self {
-            st: EngineState::with_loudness(ducker, loudness, meter),
+            st: EngineState::offline(ducker, loudness),
             shared: EngineShared::default(),
-            meters,
             ducker_params,
             out_bus: BusId::STREAM,
             next_id: 1,
@@ -344,7 +350,7 @@ impl Renderer {
         if self.st.channels.len() >= MAX_CHANNELS { return Err(RenderError::TooManyTracks); }
         let id = ChannelId(self.next_id);
         let len = src.frames();
-        let mut ch = Box::new(Channel::new(id, Arc::new(ChannelShared::default())));
+        let mut ch = Box::new(Channel::new_offline(id, Arc::new(ChannelShared::default())));
         ch.buffer = Some(src);
         if self.st.apply(Command::AddChannel(ch)).is_some() { return Err(RenderError::TooManyTracks); }
         self.next_id += 1;
@@ -374,7 +380,9 @@ impl Renderer {
         params.set(loudness::p::LIM_ON, 1.0);
         params.set(loudness::p::LIM_CEILING, ceiling_dbtp);
         // Built in the configured state (no engage fade), so it limits from the first sample.
-        *self.st.loudness = LoudnessMaster::new(params, Some(self.meters.clone()));
+        let mut master = LoudnessMaster::new(params, None);
+        master.set_offline();
+        *self.st.loudness = master;
         Ok(())
     }
 
@@ -417,6 +425,7 @@ impl Renderer {
         if let Command::InsertBusEffect(_, _, fx) = &cmd {
             if fx.latency_samples() > 0 { return Err(RenderError::BusLatency); }
         }
+        if let Command::SetEffectBypass(ch, idx, _) = &cmd { self.ensure_bypass_line(*ch, *idx); }
         let removal = matches!(cmd, Command::RemoveChannel(_) | Command::RemoveEffect(..) | Command::RemoveOutput(_));
         let removes_track = matches!(cmd, Command::RemoveChannel(_));
         let res = match self.st.apply(cmd) {
@@ -523,12 +532,41 @@ impl Renderer {
         st.buses[0].gate = if st.master_mute { 0.0 } else { 1.0 };
     }
 
+    /// Allocate a bypass delay line for an offline latent insert only when bypass is actually used.
+    fn ensure_bypass_line(&mut self, ch: ChannelId, idx: usize) {
+        if let Some(c) = self.st.ch_mut(ch) {
+            if let Some(s) = c.inserts.get_mut(idx) {
+                if s.line.is_none() && s.fx.latency_samples() > 0 { s.line = Some(BypassLine::new()); }
+            }
+        }
+    }
+
     /// First block: latency compensation is fixed here (module docs).
     fn start(&mut self) {
         self.started = true;
-        // Voice Clean's FFT plans are cached per thread: warm the rendering thread (as the
-        // live engine thread does) so inserts added later don't allocate mid-render.
-        denoise::warm_up_thread();
+        // Warm thread-local caches (e.g. Voice Clean's FFT plans) only when such an insert exists
+        // or is scheduled, so renders without one don't run a throwaway RNNoise state.
+        for ch in &self.st.channels {
+            for s in &ch.inserts { s.fx.warm_up(); }
+        }
+        for b in &self.st.buses {
+            for s in &b.inserts { s.fx.warm_up(); }
+        }
+        for (_, cmd) in &self.queue {
+            match cmd {
+                Command::InsertEffect(_, _, fx) | Command::InsertBusEffect(_, _, fx) => fx.warm_up(),
+                Command::SetMic(_, true) => self.st.ducker_warm = true,
+                Command::SetEffectBypass(ch, _, _) => {
+                    if let Some(c) = self.st.ch_mut(*ch) {
+                        for s in &mut c.inserts {
+                            if s.line.is_none() && s.fx.latency_samples() > 0 { s.line = Some(BypassLine::new()); }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if self.st.channels.iter().any(|c| c.mic || c.key_frac != 0.0) { self.st.ducker_warm = true; }
         self.track_latency = self.st.channels.iter().map(|c| chain_latency(c)).max().unwrap_or(0);
         for ch in self.st.channels.iter_mut() {
             let l = chain_latency(ch);

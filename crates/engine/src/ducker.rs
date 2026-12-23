@@ -164,6 +164,8 @@ impl Biquad {
     }
     fn sanitize(&mut self) { flush(&mut self.z1); flush(&mut self.z2); }
     fn clear(&mut self) { self.z1 = 0.0; self.z2 = 0.0; }
+    #[inline]
+    fn is_zero(&self) -> bool { self.z1 == 0.0 && self.z2 == 0.0 }
 }
 
 /// Mix/feedback coefficients of a Simper SVF high shelf for one gain value.
@@ -219,6 +221,8 @@ pub struct DuckDetector {
     enabled: bool,
     depth_db: f32,
     threshold_db: f32,
+    /// Conservative linear ms below which `level` is strictly below `threshold_db` (skips log10).
+    thr_ms: f64,
     range_db: f32,
     t_lo: f64,
     t_hi: f64,
@@ -240,6 +244,8 @@ pub struct DuckDetector {
     r_start: f32,
     /// Frames of the last detected chunk.
     len: usize,
+    /// True when `r_start == 0.0` and every entry of `r_buf[..len]` is `0.0`.
+    all_zero: bool,
     /// Per-sample reduction (dB) for the current chunk.
     pub(crate) r_buf: [f32; MAX_CHUNK],
 }
@@ -277,6 +283,7 @@ impl DuckDetector {
             enabled: true,
             depth_db: 0.0,
             threshold_db: 0.0,
+            thr_ms: 0.0,
             range_db: 1.0,
             t_lo: 0.0,
             t_hi: 0.0,
@@ -295,6 +302,7 @@ impl DuckDetector {
             hold_left: 0,
             r_start: 0.0,
             len: 0,
+            all_zero: true,
             r_buf: [0.0; MAX_CHUNK],
         };
         d.update_params();
@@ -310,6 +318,36 @@ impl DuckDetector {
         self.hold_left = 0;
         self.r_start = 0.0;
         self.len = 0;
+        self.all_zero = true;
+    }
+
+    /// True when the detector is completely at rest and its parameters haven't changed, so a
+    /// silent key block would leave every state field and `r_buf` at zero.
+    #[inline]
+    pub(crate) fn is_idle(&self) -> bool {
+        self.ms == 0.0
+            && self.reduction_db == 0.0
+            && self.hold_left == 0
+            && self.key_hp.is_zero()
+            && self.key_lp.is_zero()
+            && self.params.generation() == self.generation
+    }
+
+    /// Fast path for a silent key block while [Self::is_idle]: leaves `r_buf[..n]` zeroed without
+    /// running the key filters or per-sample `log10`.
+    pub(crate) fn skip_silent_block(&mut self, n: usize, live_meters: bool) {
+        let n = n.min(MAX_CHUNK);
+        self.r_start = 0.0;
+        self.len = n;
+        if !self.all_zero {
+            self.r_buf[..n].fill(0.0);
+            self.all_zero = true;
+        }
+        if live_meters {
+            self.meters.store(m::GR_MID, 0.0);
+            self.meters.max(m::PK_KEY, 0.0);
+            self.meters.store(m::LED_ACTIVE, 0.0);
+        }
     }
 
     /// Current mid voice-band reduction in dB (positive). Same value as the `gr:mid` meter.
@@ -330,6 +368,8 @@ impl DuckDetector {
         self.enabled = get(p::ENABLED) >= 0.5;
         self.depth_db = get(p::DEPTH);
         self.threshold_db = get(p::THRESHOLD);
+        // 0.01 dB margin absorbs f64->f32 rounding so ms < thr_ms guarantees level < threshold_db.
+        self.thr_ms = 0.5 * (10f64.powf((self.threshold_db as f64 - 0.01) / 10.0) - 1e-30).max(0.0);
         self.range_db = get(p::RANGE).max(0.1);
         let lo = get(p::BAND_LO) as f64;
         let hi = (get(p::BAND_HI) as f64).max(lo * 2.0).min(0.45 * FS);
@@ -360,10 +400,11 @@ impl DuckDetector {
         let mut peak = 0.0f32;
         self.r_start = self.reduction_db;
         self.len = n;
-        let (thr, range, depth) = (self.threshold_db, self.range_db, self.depth_db);
+        let (thr, thr_ms, range, depth) = (self.threshold_db, self.thr_ms, self.range_db, self.depth_db);
         let enabled = self.enabled;
         let step = if enabled { self.rel_step_db } else { self.disable_step_db };
         let mut r = self.reduction_db;
+        let mut any_r = r != 0.0;
         for i in 0..n {
             let (kl, kr) = (key_l[i], key_r[i]);
             peak = peak.max(kl.abs()).max(kr.abs()); // f32::max ignores NaN
@@ -373,10 +414,14 @@ impl DuckDetector {
             if !(ms < 1e30) || ms < 1e-30 { ms = 0.0; } // NaN/inf/denormal guard
             self.ms = ms;
             let target = if enabled {
-                // +3.01 dB: sine-calibrated RMS (a full-scale sine reads 0 dBFS).
-                let level = (10.0 * (2.0 * ms + 1e-30).log10()) as f32;
-                let u = ((level - thr) / range).clamp(0.0, 1.0);
-                depth * u * u * (3.0 - 2.0 * u)
+                if ms < thr_ms {
+                    0.0
+                } else {
+                    // +3.01 dB: sine-calibrated RMS (a full-scale sine reads 0 dBFS).
+                    let level = (10.0 * (2.0 * ms + 1e-30).log10()) as f32;
+                    let u = ((level - thr) / range).clamp(0.0, 1.0);
+                    depth * u * u * (3.0 - 2.0 * u)
+                }
             } else {
                 self.hold_left = 0;
                 0.0
@@ -391,8 +436,10 @@ impl DuckDetector {
                 r = (r - step).max(target).max(0.0);
             }
             self.r_buf[i] = r;
+            any_r |= r != 0.0;
         }
         self.reduction_db = r;
+        self.all_zero = !any_r;
         peak
     }
 
@@ -431,42 +478,63 @@ impl DuckShelves {
     /// `amt == 0.0`, or the detector idle) the bed is untouched (bit-identical) and the shelf
     /// states stay warm.
     pub fn apply_chunk(&mut self, det: &DuckDetector, bed_l: &mut [f32], bed_r: &mut [f32], amt: &mut f32, amt_target: f32) {
+        self.apply_chunk_inner(det, bed_l, bed_r, amt, amt_target, true);
+    }
+
+    /// Like [Self::apply_chunk], skipping the bypass shelf warm-up when `warm_up` is false (used
+    /// by offline renders whose project has no mic/key tracks and can never engage the ducker).
+    pub(crate) fn apply_chunk_inner(&mut self, det: &DuckDetector, bed_l: &mut [f32], bed_r: &mut [f32], amt: &mut f32, amt_target: f32, warm_up: bool) {
         let n = bed_l.len().min(bed_r.len()).min(det.len);
         let r_buf = &det.r_buf[..n];
-        // Effective per-sample reduction. Steady full amount: the detector's values as they are.
-        let mut eff = [0.0f32; MAX_CHUNK];
         let a0 = *amt;
-        let mut active;
-        if a0 == amt_target && a0 == 1.0 {
-            active = det.r_start != 0.0;
-            for (e, &r) in eff[..n].iter_mut().zip(r_buf) {
-                *e = r;
-                active |= r != 0.0;
+        if det.all_zero {
+            if a0 != amt_target {
+                let mut a = a0;
+                for _ in 0..n { a = amt_step(a, amt_target); }
+                *amt = a;
             }
+            if warm_up {
+                for i in 0..n {
+                    let mid = 0.5 * (bed_l[i] as f64 + bed_r[i] as f64);
+                    let v = self.shelf_lo.tick(mid, &det.unity_lo);
+                    self.shelf_hi.tick(v, &det.unity_hi);
+                }
+            }
+            return;
+        }
+        // Effective per-sample reduction. Steady full amount borrows `r_buf` without copying 4 KB.
+        let mut eff_buf = [0.0f32; MAX_CHUNK];
+        let (eff, active): (&[f32], bool) = if a0 == amt_target && a0 == 1.0 {
+            let active = det.r_start != 0.0 || r_buf.iter().any(|&r| r != 0.0);
+            (r_buf, active)
         } else if a0 == amt_target {
-            active = det.r_start * a0 != 0.0;
-            for (e, &r) in eff[..n].iter_mut().zip(r_buf) {
+            let mut active = det.r_start * a0 != 0.0;
+            for (e, &r) in eff_buf[..n].iter_mut().zip(r_buf) {
                 *e = r * a0;
                 active |= *e != 0.0;
             }
+            (&eff_buf[..n], active)
         } else {
-            active = det.r_start * a0 != 0.0;
+            let mut active = det.r_start * a0 != 0.0;
             let mut a = a0;
-            for (e, &r) in eff[..n].iter_mut().zip(r_buf) {
+            for (e, &r) in eff_buf[..n].iter_mut().zip(r_buf) {
                 a = amt_step(a, amt_target);
                 *e = r * a;
                 active |= *e != 0.0;
             }
             *amt = a;
-        }
+            (&eff_buf[..n], active)
+        };
 
         if !active {
-            // Bypass: the bed is untouched (bit-identical). Keep the shelf states warm on the mid
-            // with the unity coefficients so a later engage starts from a coherent state.
-            for i in 0..n {
-                let mid = 0.5 * (bed_l[i] as f64 + bed_r[i] as f64);
-                let v = self.shelf_lo.tick(mid, &det.unity_lo);
-                self.shelf_hi.tick(v, &det.unity_hi);
+            if warm_up {
+                // Bypass: the bed is untouched (bit-identical). Keep the shelf states warm on the mid
+                // with the unity coefficients so a later engage starts from a coherent state.
+                for i in 0..n {
+                    let mid = 0.5 * (bed_l[i] as f64 + bed_r[i] as f64);
+                    let v = self.shelf_lo.tick(mid, &det.unity_lo);
+                    self.shelf_hi.tick(v, &det.unity_hi);
+                }
             }
             return;
         }
