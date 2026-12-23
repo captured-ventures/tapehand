@@ -32,7 +32,6 @@ Break out the tab and nothing can be recorded over it: here that is **your appro
   for you. Need a colour for something new? Find its job in `tokens.json` first.
 - **Colour is never the only sign.** Print the `sign` of the job too, or its `ascii`. With `NO_COLOR` every screen has to say the same.
 - Ordinary text and the background stay the terminal's own. In 16 colours the user's theme decides, so never rely on a shade.
-- On a web page: ground `#1e1e1e` with text `#d4d4d4`, or `#fdf6e3` with `#3b3a36`.
 
 ## The signs
 - `┃1` a step that was done, by the agent (in the app) or the installer. The same number everywhere, on the timeline and in every list.
@@ -43,6 +42,15 @@ Break out the tab and nothing can be recorded over it: here that is **your appro
 - At 80×24 the lower edge of the card says what holds for all tracks ("pan centre, not muted"). A track that differs says so in its notes.
 - Consolas has no `▁▂▃▅▆▇` and no `▙▟`. Where they don't show, print the ASCII signs: `s` on Setup switches.
 - In PowerShell, print `claude mcp add tapeh "--" tapeh mcp ...` with the quotes: a bare `--` can get lost there.
+
+## The web page
+- [install/index.html](install/index.html) is one file and loads nothing. Fonts: **Archivo**, wide for headings (`font-stretch` 118 to 125%), and
+  **Martian Mono** for what is typed or printed. Both are inside the file, only with the letters listed in `tools/page.py`.
+- The top is `#3fcfcf`, the agent's colour, with `#171512`. Below it: ground `#171512` with text `#f1e9d9`, or `#fdf6e3` with `#2a2722`.
+- The tape is brown (`#30241d`) and has the three tracks on it. Its waveforms and numbers are measured, not drawn: `tools/page.py` makes them.
+  A cut goes slanted through the tape, and a turquoise line joins the ends.
+- Colour has the same jobs as everywhere, and text a contrast of at least 4.5:1. Everything can be read without scripts, and nothing moves for
+  people who asked their system for less motion.
 
 ## Until it exists
 - Pictures of the app are drawings: `drawing-` in the file name, and the words "drawing of the planned app" next to them. tapehand can't play

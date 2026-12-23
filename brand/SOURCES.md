@@ -4,14 +4,17 @@ Everything here was made for tapehand and is under the repository's [MIT licence
 
 ## Borrowed
 - **Archivo**, SIL Open Font License 1.1, [github.com/google/fonts](https://github.com/google/fonts/tree/main/ofl/archivo): the letters of the
-  name and of the social image, as outlines.
+  name and of the social image, as outlines, and the text of the page for tapehand.sh.
+- **Martian Mono**, SIL Open Font License 1.1, [github.com/google/fonts](https://github.com/google/fonts/tree/main/ofl/martianmono): the
+  commands on that page.
 - **Cascadia Mono**, SIL Open Font License 1.1, [github.com/google/fonts](https://github.com/google/fonts/tree/main/ofl/cascadiamono): the
   text in the drawings, as pictures.
 - **Colour blindness** in `tools/draw.py`: the matrices of Machado, Oliveira and Fernandes, *A Physiologically-based Model for Simulation of Color
   Vision Deficiency*, 2009.
 - **Contrast** in `tools/draw.py`: the formula of WCAG 2.
 
-Neither font file is in the repository. Names of plugins, of Claude Code and of systems are used only to name them. No logos of others.
+The font files aren't in the repository, except that `install/index.html` has the letters it needs from Archivo and Martian Mono inside it,
+with their copyright and licence notes. Names of plugins, of Claude Code and of systems are used only to name them. No logos of others.
 
 ## Numbers in the screens
 - **From the brief:** both projects, the agent's four steps, the five checks, the failed check ("−18.2 LUFS", which the brief made up).
@@ -49,3 +52,8 @@ Nobody has searched the trademark registers for the name yet.
 From a test recording made in code, with the commands printed there, on 2026-12-22, and again with v0.1.0 on 2026-12-23: the same. They differ
 from those in the drawing, and the README says so. The loop in the video example, 2.286 s to 11.429 s, is what `detect loop` suggests for the
 music of the same recording.
+
+## The mix on the page
+The podcast of the eval task `podcast_music_bed`: 16 s, made in code, so nobody's voice. `tools/page.py` runs the four steps on it with `tapeh`
+and prints what `tapeh analyze` says after each. These are the brief's numbers too. The waveforms show the loudest point and the average of
+every 40 ms.
