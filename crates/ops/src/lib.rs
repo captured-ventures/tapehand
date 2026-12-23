@@ -328,19 +328,9 @@ pub fn run_file(project_file: &Path, name: &str, args: Value, dry_run: bool) -> 
     run(&Ctx { dry_run, ..Ctx::for_file(project_file) }, name, args)
 }
 
-/// The CLI / MCP entry point: load the context's project file (as a draft), [apply] the op, then
-/// (unless `dry_run`) write the project atomically and carry out the op's effects. `init` creates
-/// the file; `schema` and `plugins` need none (use [run_detached]).
-pub fn run(ctx: &Ctx, name: &str, args: Value) -> Result<Outcome, OpError> {
-    let op = find(name).ok_or_else(|| unknown_op(name))?;
-    let project_file = ctx.project_file.as_deref().ok_or_else(|| OpError::Usage(format!("{name}: no project file")))?;
-    let dry_run = ctx.dry_run;
-    let project = match op.scope {
-        Scope::Project => Project::load_draft(project_file)?,
-        Scope::NewProject => Project::new(),
-        Scope::None => return Err(OpError::Usage(format!("{name} takes no project"))),
-    };
-    let applied = apply(ctx, &project, name, args)?;
+/// Persist an already-[apply]-ed op to `project_file` and execute its side effects (unless
+/// `dry_run`). Shared by [run] and the MCP server so gated write ops run once instead of twice.
+pub fn commit(project_file: &Path, applied: Applied, dry_run: bool) -> Result<Outcome, OpError> {
     let mut written = false;
     if !dry_run {
         if let Some(p) = &applied.project {
@@ -359,6 +349,22 @@ pub fn run(ctx: &Ctx, name: &str, args: Value) -> Result<Outcome, OpError> {
         }
     }
     Ok(Outcome { applied, dry_run, written })
+}
+
+/// The CLI / MCP entry point: load the context's project file (as a draft), [apply] the op, then
+/// (unless `dry_run`) write the project atomically and carry out the op's effects. `init` creates
+/// the file; `schema` and `plugins` need none (use [run_detached]).
+pub fn run(ctx: &Ctx, name: &str, args: Value) -> Result<Outcome, OpError> {
+    let op = find(name).ok_or_else(|| unknown_op(name))?;
+    let project_file = ctx.project_file.as_deref().ok_or_else(|| OpError::Usage(format!("{name}: no project file")))?;
+    let dry_run = ctx.dry_run;
+    let project = match op.scope {
+        Scope::Project => Project::load_draft(project_file)?,
+        Scope::NewProject => Project::new(),
+        Scope::None => return Err(OpError::Usage(format!("{name} takes no project"))),
+    };
+    let applied = apply(ctx, &project, name, args)?;
+    commit(project_file, applied, dry_run)
 }
 
 /// Run an op that takes no project (`schema`, `plugins`).

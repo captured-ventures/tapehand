@@ -143,6 +143,17 @@ impl Options {
 const PROJECT_URI: &str = "tapeh://project";
 const RENDER_URI: &str = "tapeh://render/latest";
 
+struct OpEntry {
+    spec: &'static OpSpec,
+    schema: serde_json::Map<String, Value>,
+    takes_dry_run: bool,
+}
+
+enum GateOutcome {
+    Hold(Value),
+    Pass(Option<tapehand_ops::Applied>),
+}
+
 struct Inner {
     opts: Options,
     /// Absolute, normalized.
@@ -152,7 +163,7 @@ struct Inner {
     /// What they are is remembered between calls.
     plugins: Option<Plugins>,
     tools: Vec<Tool>,
-    ops: HashMap<String, &'static OpSpec>,
+    ops: HashMap<String, OpEntry>,
     /// One op at a time: each call is load, apply, write.
     lock: Mutex<()>,
     last_render: Mutex<Option<Value>>,
@@ -173,8 +184,10 @@ impl Server {
         let mut tools = Vec::new();
         let mut ops = HashMap::new();
         for op in tapehand_ops::registry().iter().filter(|o| opts.plugins || o.name != "plugins") {
+            let schema = tools::input_schema(op.args_schema());
+            let takes_dry_run = tools::takes_dry_run(op, &schema);
             tools.push(tools::tool(op, note(&opts, op).as_deref()));
-            ops.insert(tools::tool_name(op.name), op);
+            ops.insert(tools::tool_name(op.name), OpEntry { spec: op, schema, takes_dry_run });
         }
         let plugins = opts.plugins.then(Plugins::here);
         let baseline = Project::load_draft(&project_file).map(|p| guard::coverage(&p)).unwrap_or_default();
@@ -186,8 +199,8 @@ impl Server {
 
     /// Run a tool call (blocking): the result JSON, or the error.
     pub fn call(&self, tool: &str, args: Value) -> Result<Value, OpError> {
-        let op = *self.0.ops.get(tool).ok_or_else(|| OpError::Usage(format!("unknown tool {tool:?}")))?;
-        self.0.call(op, args)
+        let entry = self.0.ops.get(tool).ok_or_else(|| OpError::Usage(format!("unknown tool {tool:?}")))?;
+        self.0.call(entry, args)
     }
 }
 
@@ -224,11 +237,11 @@ fn gate_note(opts: &Options, op: &OpSpec) -> Option<String> {
 impl Inner {
     fn ctx(&self, dry_run: bool) -> Ctx { Ctx { dry_run, plugins: self.plugins.clone(), ..Ctx::for_file(&self.project_file) } }
 
-    fn call(&self, op: &'static OpSpec, mut args: Value) -> Result<Value, OpError> {
+    fn call(&self, entry: &OpEntry, mut args: Value) -> Result<Value, OpError> {
+        let op = entry.spec;
         if !args.is_object() { return Err(OpError::Usage(format!("{}: arguments must be a JSON object", op.name))); }
-        let schema = tools::input_schema(op.args_schema());
         let mut dry_run = false;
-        if tools::takes_dry_run(op, &schema) {
+        if entry.takes_dry_run {
             if let Some(v) = args.as_object_mut().and_then(|m| m.remove(tools::DRY_RUN)) {
                 dry_run = match v {
                     Value::Bool(b) => b,
@@ -246,12 +259,18 @@ impl Inner {
         if op.scope == Scope::None {
             return tapehand_ops::run_detached(op.name, args, self.plugins.clone());
         }
-        if self.opts.gated() && !dry_run {
-            if let Some(pending) = self.gate(op, &args, &schema)? {
-                return Ok(pending);
+        let pre_applied = if self.opts.gated() && !dry_run {
+            match self.gate(op, &args, &entry.schema)? {
+                GateOutcome::Hold(pending) => return Ok(pending),
+                GateOutcome::Pass(applied) => applied,
             }
-        }
-        let o = tapehand_ops::run(&self.ctx(dry_run), op.name, args)?;
+        } else {
+            None
+        };
+        let o = match pre_applied {
+            Some(applied) => tapehand_ops::commit(&self.project_file, applied, false)?,
+            None => tapehand_ops::run(&self.ctx(dry_run), op.name, args)?,
+        };
         let a = o.applied;
         if tools::writes_output(op) && !o.dry_run {
             *self.last_render.lock().unwrap_or_else(|e| e.into_inner()) = Some(a.report.clone());
@@ -263,31 +282,35 @@ impl Inner {
         })
     }
 
-    /// The approval gate: `Some(needs_approval result)` when the call must wait for the user.
-    fn gate(&self, op: &'static OpSpec, args: &Value, schema: &serde_json::Map<String, Value>) -> Result<Option<Value>, OpError> {
+    /// The approval gate: `GateOutcome::Hold` when the call must wait for the user, or
+    /// `GateOutcome::Pass(Some(applied))` when the op was already applied in memory to check cuts.
+    fn gate(&self, op: &'static OpSpec, args: &Value, schema: &serde_json::Map<String, Value>) -> Result<GateOutcome, OpError> {
         if tools::writes_output(op) {
             if args.get("range").is_none_or(Value::is_null) {
                 // Not run, so at least don't queue arguments the op would reject outright.
                 guard::check_shape(op.name, args, schema)?;
                 let reason = format!("a full {} (no range) needs the user's approval in auto mode", op.name);
-                return self.queue(op, args.clone(), "full_render", reason, json!({})).map(Some);
+                return self.queue(op, args.clone(), "full_render", reason, json!({})).map(GateOutcome::Hold);
             }
-            return self.gate_range(op, args);
+            return Ok(match self.gate_range(op, args)? {
+                Some(pending) => GateOutcome::Hold(pending),
+                None => GateOutcome::Pass(None),
+            });
         }
         if op.scope == Scope::NewProject {
             if args.get("force") == Some(&Value::Bool(true)) && self.project_file.exists() {
                 guard::check_shape(op.name, args, schema)?;
                 let reason = format!("{} with force would replace the existing project (not undoable)", op.name);
-                return self.queue(op, args.clone(), "replace_project", reason, json!({})).map(Some);
+                return self.queue(op, args.clone(), "replace_project", reason, json!({})).map(GateOutcome::Hold);
             }
-            return Ok(None);
+            return Ok(GateOutcome::Pass(None));
         }
-        if !(op.changes_project && op.scope == Scope::Project) { return Ok(None); }
+        if !(op.changes_project && op.scope == Scope::Project) { return Ok(GateOutcome::Pass(None)); }
         // Apply in memory to see what it would cut. Errors here are the op's own errors.
         let before = Project::load_draft(&self.project_file)?;
-        let ctx = self.ctx(true);
+        let ctx = self.ctx(false);
         let applied = tapehand_ops::apply(&ctx, &before, op.name, args.clone())?;
-        let Some(after) = &applied.project else { return Ok(None) };
+        let Some(after) = &applied.project else { return Ok(GateOutcome::Pass(Some(applied))) };
         let rate = before.sample_rate.max(1);
         let max = (self.opts.max_cut_seconds.max(0.0) * rate as f64).round() as u64;
         let len = std::cell::OnceCell::new();
@@ -302,15 +325,15 @@ impl Inner {
                 if long.len() == 1 { "" } else { "s" },
                 self.opts.max_cut_seconds
             );
-            return self.queue(op, applied.args, "long_cut", reason, json!({ "regions": regions })).map(Some);
+            return self.queue(op, applied.args, "long_cut", reason, json!({ "regions": regions })).map(GateOutcome::Hold);
         }
         // The session's cut total: everything cut now that wasn't when the server started.
         let max_total = (self.opts.max_cut_total_seconds.max(0.0) * rate as f64).round() as u64;
         let cov_after = guard::coverage(after);
         let new_now = guard::newly_cut(&guard::coverage(&before), &cov_after);
-        if new_now.is_empty() { return Ok(None); }
+        if new_now.is_empty() { return Ok(GateOutcome::Pass(Some(applied))); }
         let total = guard::total_cut(&guard::newly_cut(&self.baseline, &cov_after), max_total, source_len);
-        if total <= max_total { return Ok(None); }
+        if total <= max_total { return Ok(GateOutcome::Pass(Some(applied))); }
         let this_call = guard::total_cut(&new_now, 0, source_len);
         let reason = format!(
             "{} would bring the material cut in this session to {:.2} s, more than {} s in total (the user approves that much cutting in \
@@ -324,7 +347,7 @@ impl Inner {
             "this_call_s": this_call as f64 / rate as f64,
             "max_total_s": self.opts.max_cut_total_seconds,
         });
-        self.queue(op, applied.args, "cut_total", reason, details).map(Some)
+        self.queue(op, applied.args, "cut_total", reason, details).map(GateOutcome::Hold)
     }
 
     /// A render with a `range`: a preview, unless the range covers most of the program or is long.
@@ -450,18 +473,19 @@ impl ServerHandler for Server {
     }
 
     async fn call_tool(&self, req: CallToolRequestParams, _: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
-        let Some(op) = self.0.ops.get(req.name.as_ref()).copied() else {
+        let Some(op_name) = self.0.ops.get(req.name.as_ref()).map(|e| e.spec.name) else {
             return Err(ErrorData::invalid_params(format!("unknown tool {:?}", req.name), None));
         };
+        let tool_key = req.name.to_string();
         let args = Value::Object(req.arguments.unwrap_or_default());
         let inner = self.0.clone();
-        let out = tokio::task::spawn_blocking(move || inner.call(op, args))
+        let out = tokio::task::spawn_blocking(move || inner.call(&inner.ops[&tool_key], args))
             .await
-            .map_err(|e| ErrorData::internal_error(format!("{} panicked: {e}", op.name), None))?;
+            .map_err(|e| ErrorData::internal_error(format!("{op_name} panicked: {e}"), None))?;
         Ok(match out {
             Ok(v) => result_ok(v),
             Err(e) => {
-                eprintln!("tapeh mcp: {} failed ({}): {}", op.name, e.kind(), e.message());
+                eprintln!("tapeh mcp: {op_name} failed ({}): {}", e.kind(), e.message());
                 result_err(&e)
             }
         }

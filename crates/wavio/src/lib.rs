@@ -20,7 +20,7 @@
 //! Writing produces `RIFF` + `fmt ` + (`fact` for float) + `data` and nothing else (no
 //! timestamps), so identical samples always give identical bytes.
 
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 mod resample;
@@ -376,6 +376,78 @@ fn decode_reader<R: Read>(r: R, len: u64, rates: Rates) -> Result<Wav, WavError>
     let Some(spec) = spec else { return malformed("no fmt chunk") };
     let Some(samples) = samples else { return malformed("no data chunk") };
     Ok(Wav { spec, samples })
+}
+
+/// Header metadata of a WAV file (read without decoding its audio samples).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WavHeader {
+    pub spec: WavSpec,
+    pub frames: usize,
+}
+
+/// Read only a WAV file's chunks and headers (any supported import rate), validating structure
+/// and frame alignment without reading or decoding the sample data.
+pub fn probe_file(path: impl AsRef<Path>) -> Result<WavHeader, WavError> {
+    let mut f = std::fs::File::open(path)?;
+    let len = f.metadata()?.len();
+    if len < 12 { return malformed(format!("{len} bytes is too short for a RIFF header")); }
+    let mut head = [0u8; 12];
+    read_exact_or_malformed(&mut f, &mut head, || format!("{len} bytes is too short for a RIFF header"))?;
+    if &head[0..4] != b"RIFF" { return malformed("no RIFF header"); }
+    if &head[8..12] != b"WAVE" { return malformed("RIFF file is not WAVE"); }
+
+    let mut spec: Option<WavSpec> = None;
+    let mut frames: Option<usize> = None;
+    let mut pos = 12u64;
+    while pos < len {
+        if len - pos < 8 {
+            if spec.is_some() && frames.is_some() { break; }
+            return malformed(format!("truncated chunk header at byte {pos}"));
+        }
+        let mut hdr = [0u8; 8];
+        read_exact_or_malformed(&mut f, &mut hdr, || format!("truncated chunk header at byte {pos}"))?;
+        let id: [u8; 4] = [hdr[0], hdr[1], hdr[2], hdr[3]];
+        let size = u32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as u64;
+        let body_start = pos + 8;
+        let body_end = match body_start.checked_add(size) {
+            Some(e) if e <= len => e,
+            _ => {
+                if &id == b"data" {
+                    return malformed(format!("data chunk declares {size} bytes but only {} remain (truncated file?)", len - body_start));
+                }
+                if spec.is_some() && frames.is_some() { break; }
+                return malformed(format!("chunk '{}' declares {size} bytes but only {} remain", String::from_utf8_lossy(&id), len - body_start));
+            }
+        };
+        let next = if (size & 1) == 1 && body_end < len { body_end + 1 } else { body_end };
+        match &id {
+            b"fmt " => {
+                if spec.is_some() { return malformed("two fmt chunks"); }
+                let mut body = vec![0u8; size as usize];
+                read_exact_or_malformed(&mut f, &mut body, || format!("chunk 'fmt ' declares {size} bytes but ended early"))?;
+                spec = Some(parse_fmt(&body, Rates::Import)?);
+                if next > body_end { f.seek(SeekFrom::Start(next))?; }
+            }
+            b"data" => {
+                let Some(sp) = spec else { return malformed("data chunk before the fmt chunk"); };
+                if frames.is_some() { return malformed("two data chunks"); }
+                let align = sp.channels as usize * sp.format.bytes();
+                let size_usize = usize::try_from(size).map_err(|_| WavError::TooLarge)?;
+                if size_usize % align != 0 {
+                    return malformed(format!("data is {size_usize} bytes, not a whole number of {align}-byte frames"));
+                }
+                frames = Some(size_usize / align);
+                f.seek(SeekFrom::Start(next))?;
+            }
+            _ => {
+                f.seek(SeekFrom::Start(next))?;
+            }
+        }
+        pos = next;
+    }
+    let Some(spec) = spec else { return malformed("no fmt chunk") };
+    let Some(frames) = frames else { return malformed("no data chunk") };
+    Ok(WavHeader { spec, frames })
 }
 
 /// Read and decode a WAV file (48 kHz only).

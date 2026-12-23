@@ -125,7 +125,7 @@ impl Op for Info {
                 let mut lengths: Vec<(&str, u64)> = Vec::new(); // file, frames at 48 kHz
                 for f in t.files() {
                     let path = resolve(&ctx.dir, f);
-                    let w = match tapehand_media::decode_file(&path) {
+                    let w = match tapehand_media::probe_file(&path) {
                         Ok(w) => w,
                         Err(e) => { ti.error = Some(format!("{}: {e}", path.display())); break; }
                     };
@@ -139,11 +139,11 @@ impl Op for Info {
                     if lengths.is_empty() {
                         ti.format = Some(w.format.into());
                         ti.source_rate = Some(w.sample_rate);
-                        ti.duration_s = Some(w.frames() as f64 / w.sample_rate as f64);
+                        ti.duration_s = Some(w.frames as f64 / w.sample_rate as f64);
                     }
                     ti.channels = ti.channels.max(Some(w.channels));
                     ti.notes.extend(w.notes.iter().map(|n| format!("{f}: {n}")));
-                    lengths.push((f, tapehand_wavio::resampled_len(w.frames(), w.sample_rate, tapehand_wavio::SAMPLE_RATE) as u64));
+                    lengths.push((f, tapehand_wavio::resampled_len(w.frames, w.sample_rate, tapehand_wavio::SAMPLE_RATE) as u64));
                 }
                 if ti.error.is_none() {
                     let mut frames = if t.clips.is_empty() { lengths[0].1 } else { 0 };

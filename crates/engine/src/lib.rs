@@ -1367,6 +1367,15 @@ impl EngineState {
     /// every scratch buffer are used. Per-block ramps (fader / mute / input mode / bypass / bus
     /// on-off / output moves) last `n` frames. No allocation, no locks, no waiting.
     pub(crate) fn process_frames(&mut self, shared: &EngineShared, n: usize) {
+        let (run, any_direct, cue_on, any_cue) = self.process_tracks_and_ducker(shared, n);
+        self.process_return_buses(n, &run, any_direct);
+        self.process_master_stage(shared, n);
+        self.process_non_stream_buses_and_outputs(shared, n, &run, any_direct, cue_on, any_cue);
+    }
+
+    /// Channels, ducker and direct sum into `self.mix_l` / `self.mix_r` (pre-return-bus STREAM).
+    pub(crate) fn process_tracks_and_ducker(&mut self, shared: &EngineShared, n: usize) -> ([bool; MAX_BUSES], bool, bool, bool) {
+        let _ = shared;
         debug_assert!((1..=BLOCK_FRAMES).contains(&n), "block of {n} frames");
         let n = n.clamp(1, BLOCK_FRAMES);
         let any_solo = self.channels.iter().any(|c| c.solo);
@@ -1388,9 +1397,6 @@ impl EngineState {
         }
         let (target_frames, max_frames, alpha) = (self.target_frames, self.max_frames, self.rms_alpha);
         let live_meters = self.live_meters;
-        // Live / test rigs may inspect `interleaved` even without attached output rings; offline
-        // Renderer reads planar `mix_l`/`mix_r` (and `bed_l`/`bed_r`) directly.
-        let has_outputs = live_meters || !self.outputs.is_empty();
         // Non-Stream buses that run this block (on, or fading out).
         let mut run = [false; MAX_BUSES];
         for (b, bus) in self.buses.iter_mut().enumerate().skip(1) {
@@ -1744,6 +1750,13 @@ impl EngineState {
         if any_direct {
             add_into(&mut self.mix_l[..n], &mut self.mix_r[..n], &self.direct_l[..n], &self.direct_r[..n]);
         }
+        (run, any_direct, cue_on, any_cue)
+    }
+
+    /// Effect returns: summed into `self.mix_l` / `self.mix_r` (completing the pre-master STREAM mix).
+    pub(crate) fn process_return_buses(&mut self, n: usize, run: &[bool; MAX_BUSES], any_direct: bool) {
+        let n = n.clamp(1, BLOCK_FRAMES);
+        let warm_shelves = self.ducker_warm;
         // ---- effect returns: what ducked strips send is ducked before the bus's inserts, as it is
         // on STREAM; the return itself isn't (a voice's reverb is not music)
         for (b, bus) in self.buses.iter_mut().enumerate().skip(1) {
@@ -1752,7 +1765,14 @@ impl EngineState {
             bus.fade(n);
             add_into(&mut self.mix_l[..n], &mut self.mix_r[..n], &bus.bed_l[..n], &bus.bed_r[..n]);
         }
+    }
 
+    /// Master fader / mute / glide, loudness master / limiter, soft clip, master meters and R128.
+    pub(crate) fn process_master_stage(&mut self, shared: &EngineShared, n: usize) {
+        let n = n.clamp(1, BLOCK_FRAMES);
+        let alpha = self.rms_alpha;
+        let live_meters = self.live_meters;
+        let has_outputs = live_meters || !self.outputs.is_empty();
         // ---- STREAM (master)
         let mt = if self.master_mute { 0.0 } else { self.master_gain };
         let gate1 = if self.master_mute { 0.0 } else { 1.0 };
@@ -1811,6 +1831,25 @@ impl EngineState {
         }
         // EBU-mode loudness of what STREAM actually sends (post clip).
         if let Some(m) = self.loud_meter.as_mut() { m.process(&self.mix_l[..n], &self.mix_r[..n]); }
+    }
+
+    /// Non-Stream buses and live output rings.
+    pub(crate) fn process_non_stream_buses_and_outputs(
+        &mut self,
+        shared: &EngineShared,
+        n: usize,
+        run: &[bool; MAX_BUSES],
+        any_direct: bool,
+        cue_on: bool,
+        any_cue: bool,
+    ) {
+        let _ = cue_on;
+        let n = n.clamp(1, BLOCK_FRAMES);
+        let alpha = self.rms_alpha;
+        let live_meters = self.live_meters;
+        let has_outputs = live_meters || !self.outputs.is_empty();
+        let warm_shelves = self.ducker_warm;
+        let monitor = BusId::MONITOR.index();
 
         // ---- the other buses: shelves (own duck amount) + direct -> inserts -> listen -> cue ->
         // fader -> soft clip -> meters -> interleave (a return is past its fader already)

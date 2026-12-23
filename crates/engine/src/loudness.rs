@@ -714,6 +714,33 @@ pub struct OfflineLoudness {
     pub true_peak_lin: f32,
 }
 
+/// Streaming offline integrated loudness scanner (same lean path as [integrated_lufs_offline]:
+/// no true-peak FIR, no LRA histogram, no 1 Hz rescans).
+pub struct IntegratedScanner {
+    core: KCore,
+    hist_i: Hist,
+    run_subs: u64,
+}
+
+impl IntegratedScanner {
+    pub fn new() -> Self { Self { core: KCore::new(), hist_i: Hist::new(), run_subs: 0 } }
+    pub fn push(&mut self, l: &[f32], r: &[f32]) {
+        let ms = MOMENTARY_SUBS as u64;
+        let hop = SUBS_PER_SLICE as u64;
+        let run_subs = &mut self.run_subs;
+        let hist_i = &mut self.hist_i;
+        self.core.process_batch(l, r, false, false, |c| {
+            *run_subs += 1;
+            if *run_subs >= ms && (*run_subs - ms).is_multiple_of(hop) { hist_i.add(c.m_pow); }
+        });
+    }
+    pub fn finish(self) -> f32 { lufs_f32(self.hist_i.integrated().unwrap_or(f64::NEG_INFINITY)) }
+}
+
+impl Default for IntegratedScanner {
+    fn default() -> Self { Self::new() }
+}
+
 /// Integrated loudness (LUFS, [LUFS_NONE] if below the -70 LUFS gate) computed offline without
 /// true-peak FIR, short-term LRA histogram, or periodic 1 Hz rescans. Bit-identical to
 /// [LoudnessMeter::integrated].

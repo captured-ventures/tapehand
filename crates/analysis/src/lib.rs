@@ -44,7 +44,7 @@
 //! - **Tempo, bars and loop points** ([rhythm]): its module docs.
 //! - **Spectrum** in third octaves ([spectrum]): its module docs.
 
-use tapehand_engine::loudness::{integrated_lufs_offline, measure_offline};
+use tapehand_engine::loudness::{integrated_lufs_offline, measure_offline, IntegratedScanner};
 use tapehand_engine::truepeak::{StereoTruePeak, TruePeakInterpolator, TP_TAPS_PER_PHASE};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -179,6 +179,20 @@ pub fn integrated_lufs(s: Signal) -> Option<f64> {
     reading(integrated_lufs_offline(s.l, s.r, s.is_mono()))
 }
 
+/// Streaming EBU R128 integrated loudness meter: gives the exact same reading as
+/// [integrated_lufs] without materializing the full audio buffer.
+pub struct IntegratedMeter(IntegratedScanner);
+
+impl IntegratedMeter {
+    pub fn new() -> Self { Self(IntegratedScanner::new()) }
+    pub fn push(&mut self, l: &[f32], r: &[f32]) { self.0.push(l, r); }
+    pub fn finish(self) -> Option<f64> { reading(self.0.finish()) }
+}
+
+impl Default for IntegratedMeter {
+    fn default() -> Self { Self::new() }
+}
+
 /// Linear true-peak (max over both channels), the interpolator flushed with zeros.
 pub fn true_peak(s: Signal) -> f32 {
     let zeros = [0.0f32; TP_TAPS_PER_PHASE];
@@ -280,9 +294,8 @@ pub fn frame_levels(s: Signal) -> Vec<f64> {
 pub fn percentile(levels: &[f64], p: f64) -> Option<f64> {
     let mut v: Vec<f64> = levels.iter().copied().filter(|x| *x > SILENT_BELOW).collect();
     if v.is_empty() { return None; }
-    v.sort_by(f64::total_cmp);
-    let rank = ((p / 100.0) * (v.len() - 1) as f64).round() as usize;
-    Some(v[rank.min(v.len() - 1)])
+    let rank = (((p / 100.0) * (v.len() - 1) as f64).round() as usize).min(v.len() - 1);
+    Some(*v.select_nth_unstable_by(rank, f64::total_cmp).1)
 }
 
 /// Noise floor estimate, dBFS: the 10th percentile of the non-silent frame levels.
@@ -339,8 +352,18 @@ fn runs(mask: impl IntoIterator<Item = bool>) -> Vec<(usize, usize)> {
 
 /// Energy VAD with hysteresis (see the crate docs).
 pub fn vad(levels: &[f64]) -> Vad {
-    let (Some(floor), Some(p95)) = (noise_floor(levels), percentile(levels, 95.0)) else {
+    let mut v: Vec<f64> = levels.iter().copied().filter(|x| *x > SILENT_BELOW).collect();
+    if v.is_empty() {
         return Vad { active: vec![false; levels.len()], ..Vad::default() };
+    }
+    let last = v.len() - 1;
+    let r10 = ((0.10 * last as f64).round() as usize).min(last);
+    let r95 = ((0.95 * last as f64).round() as usize).min(last);
+    let floor = *v.select_nth_unstable_by(r10, f64::total_cmp).1;
+    let p95 = if r95 == r10 {
+        floor
+    } else {
+        *v[r10 + 1..].select_nth_unstable_by(r95 - r10 - 1, f64::total_cmp).1
     };
     let on = (floor + VAD_FLOOR_MARGIN_DB).min(p95 - VAD_RANGE_DB).max(VAD_MIN_ON_DB);
     let off = on - VAD_HYSTERESIS_DB;

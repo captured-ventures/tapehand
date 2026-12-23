@@ -137,6 +137,8 @@ fn chain_latency(c: &Channel) -> usize {
 pub struct BufferSource {
     l: Arc<[f32]>,
     r: Option<Arc<[f32]>>,
+    /// Declared frame length (equals `l.len()` unless built with [BufferSource::silent]).
+    len: usize,
     pos: usize,
     /// Silent frames played before the first sample (latency compensation; set at the start).
     lead: usize,
@@ -148,12 +150,20 @@ impl BufferSource {
         if left.len() != right.len() {
             return Err(RenderError::LengthMismatch { left: left.len(), right: right.len() });
         }
-        Ok(Self { l: Arc::from(left), r: Some(Arc::from(right)), pos: 0, lead: 0 })
+        let len = left.len();
+        Ok(Self { l: Arc::from(left), r: Some(Arc::from(right)), len, pos: 0, lead: 0 })
     }
 
     /// A mono source (played as L == R without duplicating the buffer).
     pub fn mono(x: Vec<f32>) -> Self {
-        Self { l: Arc::from(x), r: None, pos: 0, lead: 0 }
+        let len = x.len();
+        Self { l: Arc::from(x), r: None, len, pos: 0, lead: 0 }
+    }
+
+    /// A silent source of `frames` frames with zero sample storage (preserves render length for
+    /// statically muted tracks without allocating or copying audio).
+    pub fn silent(frames: usize) -> Self {
+        Self { l: Arc::from([]), r: None, len: frames, pos: 0, lead: 0 }
     }
 
     /// Zero-copy constructor from shared planar buffers (`right: None` for mono).
@@ -163,7 +173,8 @@ impl BufferSource {
                 return Err(RenderError::LengthMismatch { left: left.len(), right: r.len() });
             }
         }
-        Ok(Self { l: left, r: right, pos: 0, lead: 0 })
+        let len = left.len();
+        Ok(Self { l: left, r: right, len, pos: 0, lead: 0 })
     }
 
     /// From interleaved samples with 1 or 2 channels (a partial trailing frame is an error).
@@ -188,12 +199,13 @@ impl BufferSource {
     }
 
     /// Length in frames.
-    pub fn frames(&self) -> usize { self.l.len() }
+    pub fn frames(&self) -> usize { self.len }
 
     /// Write the next frames into `l` / `r` (up to their length): first the remaining lead-in
     /// silence, then samples. Returns how many frames were written. Past the end it writes
     /// nothing (the strip zero-fills the rest). No allocation.
     pub(crate) fn read_block(&mut self, l: &mut [f32], r: &mut [f32]) -> usize {
+        if self.l.is_empty() { return 0; }
         let want = l.len().min(r.len());
         let z = want.min(self.lead);
         l[..z].fill(0.0);
@@ -307,10 +319,152 @@ pub struct Renderer {
     tail: usize,
     /// Fixed at the first block: the longest insert-chain latency over the tracks (every track
     /// is pre-delayed to it), and that plus the loudness master's latency (trimmed from the head).
+    min_track_latency: usize,
     track_latency: usize,
     latency: usize,
     /// Scheduled commands: (output frame, command), sorted by frame, ties in scheduling order.
     queue: VecDeque<(usize, Command)>,
+}
+
+/// Captured pre-master STREAM audio (after tracks, inserts, ducker and return buses; before
+/// master gain / mute / glide, loudness master / limiter and soft clip), plus the fixed track
+/// latency and render length from that pass. Replaying it through [PreMaster::render_master]
+/// skips all track and bus DSP while remaining bit-identical to a full render.
+pub struct PreMaster {
+    left: Vec<f32>,
+    right: Vec<f32>,
+    track_latency: usize,
+    frames: usize,
+}
+
+impl PreMaster {
+    pub fn frames(&self) -> usize { self.frames }
+    pub fn track_latency(&self) -> usize { self.track_latency }
+
+    /// Replay the captured pre-master stream through only the STREAM master stage (master gain,
+    /// mute, `mix/main/*` automation commands, optional true-peak limiter and soft clip), returning
+    /// `(rendered, clipped_samples, total_latency_frames)`.
+    pub fn render_master(
+        &self,
+        master_gain: f32,
+        master_mute: bool,
+        limiter: Option<f32>,
+        master_cmds: Vec<(usize, Command)>,
+    ) -> (Rendered, u64, usize) {
+        if self.frames == 0 {
+            return (Rendered::default(), 0, 0);
+        }
+        let mut queue: VecDeque<(usize, Command)> = VecDeque::with_capacity(master_cmds.len());
+        for (at, cmd) in master_cmds {
+            let i = queue.partition_point(|(f, _)| *f <= at);
+            queue.insert(i, (at, cmd));
+        }
+        let mut gain = master_gain.max(0.0);
+        let mut mute = master_mute;
+        let mut glide = Glide::default();
+        let mut loudness = limiter.map(|ceiling| {
+            let params = ParamBank::new(&LOUDNESS_PARAMS);
+            params.set(loudness::p::LIM_ON, 1.0);
+            params.set(loudness::p::LIM_CEILING, ceiling);
+            let mut master = LoudnessMaster::new(params, None);
+            master.set_offline();
+            master
+        });
+        let latency = self.track_latency.saturating_add(loudness.as_ref().map_or(0, |l| l.latency()));
+        let mut cur = if mute { 0.0 } else { gain };
+        let mut gate = if mute { 0.0 } else { 1.0 };
+
+        let mut out = Rendered { left: Vec::with_capacity(self.frames), right: Vec::with_capacity(self.frames) };
+        let mut blk_l = [0.0f32; BLOCK_FRAMES];
+        let mut blk_r = [0.0f32; BLOCK_FRAMES];
+        let mut pos = 0usize;
+        let mut proc_pos = 0usize;
+        let mut clipped = 0u64;
+
+        while pos < self.frames {
+            let mut any = false;
+            while let Some((at, _)) = queue.front() {
+                if at.checked_add(self.track_latency).is_none_or(|due| due > proc_pos) { break; }
+                let (_, cmd) = queue.pop_front().expect("front exists");
+                match cmd {
+                    Command::MasterGain(g) => { gain = g.max(0.0); glide = Glide::default(); }
+                    Command::MasterMute(m) => { mute = m; }
+                    Command::SetBusGain(BusId::STREAM, g) => {
+                        gain = if g.is_finite() { g.max(0.0) } else { 0.0 };
+                        glide = Glide::default();
+                    }
+                    Command::SetBusMute(BusId::STREAM, m) => { mute = m; }
+                    Command::BusGlide { bus: BusId::STREAM, target, frames } if target.is_finite() => {
+                        let t = target.max(0.0);
+                        if frames == 0 {
+                            glide = Glide::default();
+                            gain = t;
+                        } else {
+                            glide = Glide::gain(gain, t, frames);
+                        }
+                    }
+                    _ => {}
+                }
+                any = true;
+            }
+            if any {
+                cur = if mute { 0.0 } else { gain };
+                gate = if mute { 0.0 } else { 1.0 };
+            }
+
+            let mut n = BLOCK_FRAMES - proc_pos % BLOCK_FRAMES;
+            if let Some(due) = queue.front().and_then(|(at, _)| at.checked_add(self.track_latency)) {
+                n = n.min(due - proc_pos);
+            }
+            let avail = self.left.len().saturating_sub(proc_pos).min(n);
+            if avail > 0 {
+                blk_l[..avail].copy_from_slice(&self.left[proc_pos..proc_pos + avail]);
+                blk_r[..avail].copy_from_slice(&self.right[proc_pos..proc_pos + avail]);
+            }
+            if avail < n {
+                blk_l[avail..n].fill(0.0);
+                blk_r[avail..n].fill(0.0);
+            }
+
+            let mt = if mute { 0.0 } else { gain };
+            let gate1 = if mute { 0.0 } else { 1.0 };
+            if glide.active() {
+                let start = if gate == 1.0 { gain } else { gain * gate };
+                let (g, v) = glide_fader(&mut blk_l[..n], &mut blk_r[..n], &mut glide, gate, gate1, cur - start);
+                gain = g;
+                cur = v;
+            } else {
+                apply_ramp(&mut blk_l[..n], cur, mt);
+                apply_ramp(&mut blk_r[..n], cur, mt);
+                cur = mt;
+            }
+            gate = gate1;
+
+            if let Some(loud) = loudness.as_mut() {
+                loud.process(&mut blk_l[..n], &mut blk_r[..n]);
+            }
+            if blk_l[..n].iter().chain(&blk_r[..n]).any(|&x| !(x.abs() <= SOFT_CLIP_KNEE)) {
+                for i in 0..n {
+                    let (l, cl) = soft_clip(blk_l[i]);
+                    let (r, cr) = soft_clip(blk_r[i]);
+                    clipped += cl as u64 + cr as u64;
+                    blk_l[i] = l;
+                    blk_r[i] = r;
+                }
+            }
+
+            let first = proc_pos;
+            proc_pos += n;
+            let skip = latency.saturating_sub(first).min(n);
+            let take = (n - skip).min(self.frames - pos);
+            if take > 0 {
+                pos += take;
+                out.left.extend_from_slice(&blk_l[skip..skip + take]);
+                out.right.extend_from_slice(&blk_r[skip..skip + take]);
+            }
+        }
+        (out, clipped, latency)
+    }
 }
 
 impl Default for Renderer {
@@ -347,6 +501,7 @@ impl Renderer {
             proc_pos: 0,
             started: false,
             tail: 0,
+            min_track_latency: 0,
             track_latency: 0,
             latency: 0,
             queue: VecDeque::new(),
@@ -380,6 +535,14 @@ impl Renderer {
     }
     /// See [Renderer::set_tail].
     pub fn tail(&self) -> usize { self.tail }
+
+    /// Ensure latency compensation uses at least `frames` of track insert latency (for statically
+    /// muted tracks whose latent inserts were skipped). Only before the first block.
+    pub fn min_track_latency(&mut self, frames: usize) -> Result<(), RenderError> {
+        if self.started { return Err(RenderError::AlreadyStarted); }
+        self.min_track_latency = self.min_track_latency.max(frames);
+        Ok(())
+    }
 
     /// Switch the loudness master's true-peak limiter on at `ceiling_dbtp` (clamped to the
     /// parameter's range), engaged from sample 0 with no switch fade. Its latency
@@ -476,7 +639,11 @@ impl Renderer {
         }
         if let Some(ch) = command_channel(&cmd) { self.check(ch)?; }
         // Before the first block the latency is not fixed yet: check against the inserts so far.
-        let lat = if self.started { self.track_latency } else { self.st.channels.iter().map(|c| chain_latency(c)).max().unwrap_or(0) };
+        let lat = if self.started {
+            self.track_latency
+        } else {
+            self.st.channels.iter().map(|c| chain_latency(c)).max().unwrap_or(0).max(self.min_track_latency)
+        };
         let due = at.checked_add(lat).ok_or(RenderError::OutOfRange)?;
         if self.started && due < self.proc_pos { return Err(RenderError::InThePast); }
         let i = self.queue.partition_point(|(f, _)| *f <= at);
@@ -578,7 +745,7 @@ impl Renderer {
             }
         }
         if self.st.channels.iter().any(|c| c.mic || c.key_frac != 0.0) { self.st.ducker_warm = true; }
-        self.track_latency = self.st.channels.iter().map(|c| chain_latency(c)).max().unwrap_or(0);
+        self.track_latency = self.st.channels.iter().map(|c| chain_latency(c)).max().unwrap_or(0).max(self.min_track_latency);
         for ch in self.st.channels.iter_mut() {
             let l = chain_latency(ch);
             if let Some(b) = ch.buffer.as_mut() { b.lead = self.track_latency - l; }
@@ -647,6 +814,139 @@ impl Renderer {
             out.right.extend_from_slice(r);
         }
         out
+    }
+
+    /// Render the STREAM mix from the start, streaming output blocks into `on_stream`, while
+    /// optionally capturing:
+    /// - the pre-master stereo stream (plus `extra_pre_master` trailing frames, e.g. `LIM_LATENCY`,
+    ///   so a subsequent limiter pass can replay only the master stage bit-identically), and
+    /// - any non-Stream buses' post-soft-clip outputs (`capture_buses`) at their own latency
+    ///   (`track_latency`, without the master limiter delay).
+    pub fn render_with_captures(
+        &mut self,
+        capture_pre_master: bool,
+        extra_pre_master: usize,
+        capture_buses: &[BusId],
+        mut on_stream: impl FnMut(&[f32], &[f32]),
+    ) -> (Option<PreMaster>, Vec<Rendered>) {
+        if self.pos >= self.frames {
+            let pre = capture_pre_master.then(|| PreMaster { left: Vec::new(), right: Vec::new(), track_latency: 0, frames: self.frames });
+            return (pre, capture_buses.iter().map(|_| Rendered::default()).collect());
+        }
+        if !self.started { self.start(); }
+        let want_pre_end = if capture_pre_master {
+            self.track_latency.saturating_add(self.frames).saturating_add(extra_pre_master)
+        } else {
+            0
+        };
+        let mut pre_l = if capture_pre_master { Vec::with_capacity(want_pre_end + BLOCK_FRAMES) } else { Vec::new() };
+        let mut pre_r = if capture_pre_master { Vec::with_capacity(want_pre_end + BLOCK_FRAMES) } else { Vec::new() };
+        let mut bus_outs: Vec<Rendered> = capture_buses
+            .iter()
+            .map(|_| Rendered { left: Vec::with_capacity(self.frames), right: Vec::with_capacity(self.frames) })
+            .collect();
+        let mut bus_pos: Vec<usize> = vec![0; capture_buses.len()];
+
+        while self.pos < self.frames
+            || (capture_pre_master && self.proc_pos < want_pre_end)
+            || bus_pos.iter().any(|&p| p < self.frames)
+        {
+            if self.apply_due() { self.settle(); }
+            if self.pos >= self.frames && (!capture_pre_master || self.proc_pos >= want_pre_end) && bus_pos.iter().all(|&p| p >= self.frames) {
+                break;
+            }
+            let mut n = BLOCK_FRAMES - self.proc_pos % BLOCK_FRAMES;
+            if let Some(due) = self.queue.front().and_then(|(at, _)| at.checked_add(self.track_latency)) {
+                n = n.min(due - self.proc_pos);
+            }
+            let (run, any_direct, cue_on, any_cue) = self.st.process_tracks_and_ducker(&self.shared, n);
+            self.st.process_return_buses(n, &run, any_direct);
+            if capture_pre_master {
+                pre_l.extend_from_slice(&self.st.mix_l[..n]);
+                pre_r.extend_from_slice(&self.st.mix_r[..n]);
+            }
+            self.st.process_master_stage(&self.shared, n);
+            self.st.process_non_stream_buses_and_outputs(&self.shared, n, &run, any_direct, cue_on, any_cue);
+
+            let first = self.proc_pos;
+            self.proc_pos += n;
+            if self.pos < self.frames {
+                let skip = self.latency.saturating_sub(first).min(n);
+                let take = (n - skip).min(self.frames - self.pos);
+                if take > 0 {
+                    self.pos += take;
+                    on_stream(&self.st.mix_l[skip..skip + take], &self.st.mix_r[skip..skip + take]);
+                }
+            }
+            if !capture_buses.is_empty() {
+                let bskip = self.track_latency.saturating_sub(first).min(n);
+                for ((&bus, out), pos) in capture_buses.iter().zip(bus_outs.iter_mut()).zip(bus_pos.iter_mut()) {
+                    if *pos >= self.frames || !bus.is_valid() { continue; }
+                    let btake = (n - bskip).min(self.frames - *pos);
+                    if btake > 0 {
+                        *pos += btake;
+                        let b = &self.st.buses[bus.index()];
+                        out.left.extend_from_slice(&b.bed_l[bskip..bskip + btake]);
+                        out.right.extend_from_slice(&b.bed_r[bskip..bskip + btake]);
+                    }
+                }
+            }
+        }
+        let pre = capture_pre_master.then(|| PreMaster { left: pre_l, right: pre_r, track_latency: self.track_latency, frames: self.frames });
+        (pre, bus_outs)
+    }
+
+    /// Render the STREAM mix both without return buses (`dry`) and with them (`wet`) in a single
+    /// pass. Requires static master gain/mute and no loudness master (matches `buses::wet_lu`),
+    /// producing bit-identical buffers to two separate passes (return buses muted vs unmuted).
+    pub fn render_dry_and_wet(&mut self) -> (Rendered, Rendered) {
+        if self.pos >= self.frames { return (Rendered::default(), Rendered::default()); }
+        if !self.started { self.start(); }
+        let left_frames = self.frames - self.pos;
+        let mut dry = Rendered { left: Vec::with_capacity(left_frames), right: Vec::with_capacity(left_frames) };
+        let mut wet = Rendered { left: Vec::with_capacity(left_frames), right: Vec::with_capacity(left_frames) };
+        let mut dry_l = [0.0f32; BLOCK_FRAMES];
+        let mut dry_r = [0.0f32; BLOCK_FRAMES];
+        while self.pos < self.frames {
+            if self.apply_due() { self.settle(); }
+            if self.pos >= self.frames { break; }
+            let mut n = BLOCK_FRAMES - self.proc_pos % BLOCK_FRAMES;
+            if let Some(due) = self.queue.front().and_then(|(at, _)| at.checked_add(self.track_latency)) {
+                n = n.min(due - self.proc_pos);
+            }
+            let (run, any_direct, cue_on, any_cue) = self.st.process_tracks_and_ducker(&self.shared, n);
+            dry_l[..n].copy_from_slice(&self.st.mix_l[..n]);
+            dry_r[..n].copy_from_slice(&self.st.mix_r[..n]);
+            let mt = if self.st.master_mute { 0.0 } else { self.st.master_gain };
+            self.st.process_return_buses(n, &run, any_direct);
+            self.st.process_master_stage(&self.shared, n);
+            self.st.process_non_stream_buses_and_outputs(&self.shared, n, &run, any_direct, cue_on, any_cue);
+
+            let first = self.proc_pos;
+            self.proc_pos += n;
+            let skip = self.latency.saturating_sub(first).min(n);
+            let take = (n - skip).min(self.frames - self.pos);
+            if take > 0 {
+                self.pos += take;
+                wet.left.extend_from_slice(&self.st.mix_l[skip..skip + take]);
+                wet.right.extend_from_slice(&self.st.mix_r[skip..skip + take]);
+                let dl = &mut dry_l[skip..skip + take];
+                let dr = &mut dry_r[skip..skip + take];
+                if mt != 1.0 {
+                    for v in dl.iter_mut() { *v *= mt; }
+                    for v in dr.iter_mut() { *v *= mt; }
+                }
+                if dl.iter().chain(dr.iter()).any(|&x| !(x.abs() <= SOFT_CLIP_KNEE)) {
+                    for i in 0..take {
+                        dl[i] = soft_clip(dl[i]).0;
+                        dr[i] = soft_clip(dr[i]).0;
+                    }
+                }
+                dry.left.extend_from_slice(dl);
+                dry.right.extend_from_slice(dr);
+            }
+        }
+        (dry, wet)
     }
 }
 
@@ -717,5 +1017,103 @@ mod tests {
             n
         });
         assert_eq!((allocs, blocks), (0, 50));
+    }
+
+    /// PreMaster replay (with limiter, master gain automation, master glide, master mute, track
+    /// latency, ducker, return bus and tail) must match a full Renderer pass bit-for-bit.
+    #[test]
+    fn pre_master_replay_and_captures_are_bit_identical() {
+        use crate::{compressor, reverb};
+        struct Lat(u32);
+        impl AudioEffect for Lat {
+            fn process(&mut self, _l: &mut [f32], _r: &mut [f32]) {}
+            fn latency_samples(&self) -> u32 { self.0 }
+        }
+        let n = 24_000usize;
+        let voice: Vec<f32> = (0..n).map(|i| ((i as f32) * 0.043).sin() * 0.4).collect();
+        let music: Vec<f32> = (0..n).map(|i| ((i as f32) * 0.019).cos() * 0.35).collect();
+        let build = |master_gain: f32, limiter: Option<f32>, mute_ret: bool| {
+            let mut r = Renderer::new();
+            let a = r.add_track(BufferSource::mono(voice.clone())).unwrap();
+            let b = r.add_track(BufferSource::mono(music.clone())).unwrap();
+            r.apply(Command::InsertEffect(a, 0, Box::new(Lat(960)))).unwrap();
+            let c = ParamBank::new(&compressor::COMPRESSOR_PARAMS);
+            c.set(compressor::p::THRESHOLD, -24.0);
+            r.apply(Command::InsertEffect(a, 1, Box::new(compressor::Compressor::new(c, MeterBank::new(&compressor::COMPRESSOR_METERS))))).unwrap();
+            r.apply(Command::SetMic(a, true)).unwrap();
+            let ret = BusId(1);
+            let aux = BusId(2);
+            r.apply(Command::SetBusActive(ret, true)).unwrap();
+            r.apply(Command::SetBusReturn(ret, true)).unwrap();
+            r.apply(Command::SetBusMute(ret, mute_ret)).unwrap();
+            r.apply(Command::InsertBusEffect(ret, 0, Box::new(reverb::Reverb::new(ParamBank::new(&reverb::REVERB_PARAMS))))).unwrap();
+            r.apply(Command::SetBusActive(aux, true)).unwrap();
+            r.apply(Command::SetSend { ch: a, bus: ret, gain: 0.3, mute: false, tap: SendTap::PostFader }).unwrap();
+            r.apply(Command::SetSend { ch: b, bus: aux, gain: 0.7, mute: false, tap: SendTap::PostFader }).unwrap();
+            r.apply(Command::MasterGain(master_gain)).unwrap();
+            if let Some(ceil) = limiter { r.enable_limiter(ceil).unwrap(); }
+            r.set_tail(600).unwrap();
+            r.schedule(3_111, Command::Glide { ch: b, bus: BusId::STREAM, param: GlideParam::Gain, target: 0.5, frames: 900 }).unwrap();
+            r.schedule(5_007, Command::MasterGain(master_gain * 1.4)).unwrap();
+            r.schedule(9_001, Command::BusGlide { bus: BusId::STREAM, target: master_gain * 0.8, frames: 1200 }).unwrap();
+            r.schedule(15_003, Command::MasterMute(true)).unwrap();
+            r.schedule(17_005, Command::MasterMute(false)).unwrap();
+            r
+        };
+
+        // Pass 1 capture (no limiter, 1.0 gain) + bus captures, then replay Pass 2 (gain 2.5, limiter -1.5 dBTP)
+        let mut r1 = build(1.0, None, false);
+        let mut p1_l = Vec::new();
+        let mut p1_r = Vec::new();
+        let (pre, bus_outs) = r1.render_with_captures(true, loudness::LIM_LATENCY, &[BusId(1), BusId(2)], |l, r| {
+            p1_l.extend_from_slice(l);
+            p1_r.extend_from_slice(r);
+        });
+        let pre = pre.unwrap();
+
+        let gain2 = 2.5f32;
+        let master_cmds2 = vec![
+            (5_007, Command::MasterGain(gain2 * 1.4)),
+            (9_001, Command::BusGlide { bus: BusId::STREAM, target: gain2 * 0.8, frames: 1200 }),
+            (15_003, Command::MasterMute(true)),
+            (17_005, Command::MasterMute(false)),
+        ];
+        let (replayed, rep_clipped, rep_lat) = pre.render_master(gain2, false, Some(-1.5), master_cmds2);
+        let mut r2 = build(gain2, Some(-1.5), false);
+        let full2 = r2.render();
+        assert_eq!(replayed.left.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), full2.left.iter().map(|v| v.to_bits()).collect::<Vec<_>>());
+        assert_eq!(replayed.right.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), full2.right.iter().map(|v| v.to_bits()).collect::<Vec<_>>());
+        assert_eq!((rep_clipped, rep_lat), (r2.clipped_samples(), r2.latency()));
+
+        // Captured non-Stream bus outputs match separate set_output_bus renders bit-for-bit.
+        for (idx, bus) in [BusId(1), BusId(2)].into_iter().enumerate() {
+            let mut rb = build(1.0, None, false);
+            rb.set_output_bus(bus).unwrap();
+            let want = rb.render();
+            assert_eq!(bus_outs[idx].left.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), want.left.iter().map(|v| v.to_bits()).collect::<Vec<_>>());
+            assert_eq!(bus_outs[idx].right.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), want.right.iter().map(|v| v.to_bits()).collect::<Vec<_>>());
+        }
+
+        // Single-pass render_dry_and_wet matches separate muted vs unmuted return passes bit-for-bit.
+        let build_static = |mute_ret: bool| {
+            let mut r = Renderer::new();
+            let a = r.add_track(BufferSource::mono(voice.clone())).unwrap();
+            r.apply(Command::InsertEffect(a, 0, Box::new(Lat(960)))).unwrap();
+            let ret = BusId(1);
+            r.apply(Command::SetBusActive(ret, true)).unwrap();
+            r.apply(Command::SetBusReturn(ret, true)).unwrap();
+            r.apply(Command::SetBusMute(ret, mute_ret)).unwrap();
+            r.apply(Command::InsertBusEffect(ret, 0, Box::new(reverb::Reverb::new(ParamBank::new(&reverb::REVERB_PARAMS))))).unwrap();
+            r.apply(Command::SetSend { ch: a, bus: ret, gain: 0.4, mute: false, tap: SendTap::PostFader }).unwrap();
+            r.apply(Command::MasterGain(db_to_gain(-24.0))).unwrap();
+            r
+        };
+        let (dry, wet) = build_static(false).render_dry_and_wet();
+        let want_dry = build_static(true).render();
+        let want_wet = build_static(false).render();
+        assert_eq!(dry.left.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), want_dry.left.iter().map(|v| v.to_bits()).collect::<Vec<_>>());
+        assert_eq!(dry.right.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), want_dry.right.iter().map(|v| v.to_bits()).collect::<Vec<_>>());
+        assert_eq!(wet.left.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), want_wet.left.iter().map(|v| v.to_bits()).collect::<Vec<_>>());
+        assert_eq!(wet.right.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), want_wet.right.iter().map(|v| v.to_bits()).collect::<Vec<_>>());
     }
 }
