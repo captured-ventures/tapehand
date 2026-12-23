@@ -2,7 +2,7 @@
 import wave
 from base import Canvas, EIGHTHS
 
-KEYS = (("←→", "move"), ("↑↓", "track"), ("enter", "details"), ("a", "approvals"), ("u", "undo 3"))      # undo takes back the newest change, so it says which
+KEYS = (("←→", "move"), ("↑↓", "track"), ("enter", "details"), ("a", "requests"), ("u", "undo 3"))      # undo takes back the newest change, so it says which
 CUT = wave.CUT
 WAITS = "Render the whole mix to renders/final.wav."
 TRACKS = (("host", "voice", "V", "−13.7 LUFS", " −6.0 dBTP"), ("guest", "voice", "V", "−14.7 LUFS", " −6.9 dBTP"), ("music", "music", "M", "−22.7 LUFS", "−12.7 dBTP"))

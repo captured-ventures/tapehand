@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
                                                                                                                         
- space pause  ←→ move  ↑↓ track  o alone  t turn over  [ ] ends  r repeat  a approvals  u undo 3  ? keys  q quit        
+ space pause  ←→ move  ↑↓ track  o alone  t turn over  [ ] ends  r repeat  a requests  u undo 3  ? keys  q quit         

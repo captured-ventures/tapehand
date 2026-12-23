@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
                                                                                                                         
- ↑↓ check  enter details  c check again  a approvals  u undo 3  ? keys  q quit                                          
+ ↑↓ check  enter details  c check again  a requests  u undo 3  ? keys  q quit                                           

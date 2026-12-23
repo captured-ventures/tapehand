@@ -98,7 +98,7 @@ def meters(c, top, wide, x, right, notes=None):
 
 def small():
     c = Canvas()
-    c.frame("Listen", (("space", "pause"), ("←→", "move"), ("↑↓", "track"), ("o", "alone"), ("a", "approvals"), ("u", "undo 3")))
+    c.frame("Listen", (("space", "pause"), ("←→", "move"), ("↑↓", "track"), ("o", "alone"), ("a", "requests"), ("u", "undo 3")))
     c.parts(3, 2, (f"Playing side B, the mix, at {SECONDS(HERE)}", "*"))
     c.parts(3, 59, ("t", "H"), (" turn over to side A", "q"))
     below = sides(c, 16, 4, 2, 5, 1)
@@ -110,7 +110,7 @@ def small():
 
 def large():
     c = Canvas(120, 40)
-    c.frame("Listen", (("space", "pause"), ("←→", "move"), ("↑↓", "track"), ("o", "alone"), ("t", "turn over"), ("[ ]", "ends"), ("r", "repeat"), ("a", "approvals"), ("u", "undo 3")))
+    c.frame("Listen", (("space", "pause"), ("←→", "move"), ("↑↓", "track"), ("o", "alone"), ("t", "turn over"), ("[ ]", "ends"), ("r", "repeat"), ("a", "requests"), ("u", "undo 3")))
     c.parts(3, 2, (f"Playing side B, the mix, at {SECONDS(HERE)}", "*"))
     c.parts(3, 99, ("t", "H"), (" turn over to side A", "q"))
     r = sides(c, 16, 6, 4, 5, 2) + 1

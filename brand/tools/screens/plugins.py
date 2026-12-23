@@ -15,7 +15,7 @@ FAMILIES = (("CHOWTapeModel", 1, (("CHOWTapeModel", "tape"),)),
 COUNT = sum(n for _, n, _ in FAMILIES)
 SETTINGS = (("Decay", "2.5 s"), ("Low Cut", "120 Hz"), ("Dry Level", "0 %"))
 FILE = "OldReverb.vst3"
-KEYS = (("↑↓", "setting"), ("←→", "change"), ("space", "hear"), ("enter", "keep"), ("a", "approvals"))
+KEYS = (("↑↓", "setting"), ("←→", "change"), ("space", "hear"), ("enter", "keep"), ("a", "requests"))
 
 
 def installed(c, r, x, end, more=None):
@@ -77,7 +77,7 @@ def small():
 
 def large():
     c = Canvas(120, 40)
-    c.frame("Plugins", (*KEYS[:3], ("b", "without it"), ("enter", "keep"), ("esc", "list"), ("a", "approvals"), ("u", "undo 3")))
+    c.frame("Plugins", (*KEYS[:3], ("b", "without it"), ("enter", "keep"), ("esc", "list"), ("a", "requests"), ("u", "undo 3")))
     c.parts(3, 2, (f"{COUNT} plugins installed", "*"), ", 1 couldn't be loaded")
     c.right(3, "this project uses none", "q")
     c.box(5, 2, 18, 57)

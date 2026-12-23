@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
                                                                                                                         
- ↑↓ setting  ←→ change  space hear  b without it  enter keep  esc list  a approvals  u undo 3  ? keys  q quit           
+ ↑↓ setting  ←→ change  space hear  b without it  enter keep  esc list  a requests  u undo 3  ? keys  q quit            

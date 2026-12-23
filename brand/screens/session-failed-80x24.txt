@@ -21,4 +21,4 @@
  └─ all tracks: pan centre, not muted, no effects ────────────────────────────┘ 
                                                                                 
  failed  Loudness −18.2 LUFS, target −16 ±0.5: too quiet by 2.2 LU.             
- ←→ move  ↑↓ track  enter details  a approvals  u undo 2  ? keys  q quit        
+ ←→ move  ↑↓ track  enter details  a requests  u undo 2  ? keys  q quit         

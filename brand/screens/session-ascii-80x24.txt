@@ -21,4 +21,4 @@
  +- all tracks: pan centre, not muted, no effects ----------------------------+ 
                                                                                 
  |_| 4 waits for you  Render the whole mix to renders/final.wav.  a to decide   
- <> move  ^v track  enter details  a approvals  u undo 3  ? keys  q quit        
+ <> move  ^v track  enter details  a requests  u undo 3  ? keys  q quit         

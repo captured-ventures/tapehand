@@ -21,4 +21,4 @@
  └─ all tracks: pan centre, not muted ────────────────────────────────────────┘ 
                                                                                 
                                                                                 
- ←→ move  ↑↓ track  enter details  a approvals  u undo  ? keys  q quit          
+ ←→ move  ↑↓ track  enter details  a requests  u undo  ? keys  q quit           

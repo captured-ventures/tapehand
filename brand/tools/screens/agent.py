@@ -4,7 +4,7 @@ from base import Canvas
 
 WAITS = "Render the whole mix to renders/final.wav."
 # Undo always takes back the newest change (`tapeh undo`), whichever one is in focus, so its key says which one that is.
-KEYS = lambda newest: (("↑↓", "change"), ("enter", "details"), ("a", "approvals"), ("u", f"undo {newest}"))
+KEYS = lambda newest: (("↑↓", "change"), ("enter", "details"), ("a", "requests"), ("u", f"undo {newest}"))
 
 # number: what it did, before, now; two lines each
 CHANGES = {
@@ -69,7 +69,7 @@ def small(state=""):
     c = Canvas()
     if state == "working":
         # No undo key while the agent works: the newest change could be another one by the time the key is pressed. Stop it first.
-        c.frame("Agent", (("↑↓", "change"), ("enter", "details"), ("a", "approvals"), ("esc", "stop the agent")), agent="Claude Code is working", agent_ink="A", waiting=0)
+        c.frame("Agent", (("↑↓", "change"), ("enter", "details"), ("a", "requests"), ("esc", "stop the agent")), agent="Claude Code is working", agent_ink="A", waiting=0)
         legend(c, "not checked yet", "q")
         changes(c, 5, (1, 2, 3), 3, now=3)
         itself(c, 13, "Checked at the end by tapehand itself,", " not by the agent.")

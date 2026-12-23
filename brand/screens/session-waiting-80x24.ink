@@ -21,4 +21,4 @@ jVVVV            vvvvvv vvv              avvvv  v  vvv
  w                                                                            w
  w  H           H          H                HHH                               w
  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
- ** qqqq  ** qqqqq  ***** qqqqqqq  * qqqqqqqqq  * qqqqqq  * qqqq  * qqqq
+ ** qqqq  ** qqqqq  ***** qqqqqqq  * qqqqqqqq  * qqqqqq  * qqqq  * qqqq

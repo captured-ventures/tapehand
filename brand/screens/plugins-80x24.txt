@@ -21,4 +21,4 @@
           tapehand is 64-bit (x86_64). Look for a 64-bit version of it.         
                                                                                 
  agents   can't run plugins, other people's code. 5 Setup says how to allow it  
- ↑↓ setting  ←→ change  space hear  enter keep  a approvals  ? keys  q quit     
+ ↑↓ setting  ←→ change  space hear  enter keep  a requests  ? keys  q quit      

@@ -21,4 +21,4 @@
  └─ all tracks: pan centre, not muted, no effects ────────────────────────────┘ 
                                                                                 
  ┃3 now  Setting the mix to −16 LUFS, with peaks no higher than −1 dBTP.        
- ←→ move  ↑↓ track  a approvals  esc stop the agent  ? keys  q quit             
+ ←→ move  ↑↓ track  a requests  esc stop the agent  ? keys  q quit              

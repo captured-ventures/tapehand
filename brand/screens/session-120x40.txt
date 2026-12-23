@@ -37,4 +37,4 @@
  signs  ╱╱╱ cut  ╱ ╲ fade  └──┘ ducked  ├──┤ clip  [  ] selected  ▼ here  ┃ agent  │ you  ▙▟ waits                      
                                                                                                                         
                                                                                                                         
- ←→ move  ↑↓ track  enter details  space listen  a approvals  u undo 3  ? keys  q quit                                  
+ ←→ move  ↑↓ track  enter details  space listen  a requests  u undo 3  ? keys  q quit                                   

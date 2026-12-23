@@ -21,4 +21,4 @@
                                                                                 
  [  ] repeats  6.0–9.0 s, across the cut.  r stop repeating  [ ] move its ends  
  ▙▟ 4 waits for you  Render the whole mix to renders/final.wav.  a to decide    
- space pause  ←→ move  ↑↓ track  o alone  a approvals  u undo 3  ? keys  q quit 
+ space pause  ←→ move  ↑↓ track  o alone  a requests  u undo 3  ? keys  q quit  

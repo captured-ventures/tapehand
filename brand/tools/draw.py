@@ -15,7 +15,7 @@ It reads
 
 and writes drawing-NAME-80x24-dark.png and -light.png next to the screens, brand/palette.png and brand/mark/sheet.png. It
 stops with a message if a colour has too little contrast, or if a screen has the wrong size, a character that terminal fonts
-lack, or no project, agent, approvals or keys on it.
+lack, or no project, agent, requests or keys on it.
 
 Text is drawn as outlines of Cascadia Mono (SIL Open Font License 1.1), which isn't in the repository. Put
 CascadiaMono.ttf (github.com/google/fonts, ofl/cascadiamono) in target/brand/fonts, or set TAPEHAND_FONTS to its folder.

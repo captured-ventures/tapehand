@@ -8,7 +8,7 @@ from plugins import FILE
 from session import WAITS
 
 SERVES = "tapeh mcp interview.tapeh.json --auto-mode"
-KEYS = (("↑↓", "check"), ("enter", "details"), ("c", "check again"), ("a", "approvals"), ("u", "undo 3"))
+KEYS = (("↑↓", "check"), ("enter", "details"), ("c", "check again"), ("a", "requests"), ("u", "undo 3"))
 # what is checked, what was found, what to do if it fails (short, long)
 CHECKS = (("project file can be read", "interview.tapeh.json", "mend the line the error names", "mend the line that the error names"),
           ("audio files are there", "3, for host, guest and music", "put the missing one back", "put the missing one back where it was"),

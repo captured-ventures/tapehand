@@ -21,4 +21,4 @@
  │                                                                            │ 
  │  y approve   n reject   l listen first   esc decide later                  │ 
  └────────────────────────────────────────────────────────────────────────────┘ 
- ←→ move  ↑↓ track  enter details  a approvals  u undo 3  ? keys  q quit        
+ ←→ move  ↑↓ track  enter details  a requests  u undo 3  ? keys  q quit         

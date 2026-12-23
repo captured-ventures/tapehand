@@ -37,4 +37,4 @@
  signs  ┃ done by the agent   │ done by you   ▙▟ waits for you   undone  replaces "agent" once a change is taken back   
                                                                                                                         
                                                                                                                         
- ↑↓ change  enter details  a approvals  u undo 3  ? keys  q quit                                                        
+ ↑↓ change  enter details  a requests  u undo 3  ? keys  q quit                                                         

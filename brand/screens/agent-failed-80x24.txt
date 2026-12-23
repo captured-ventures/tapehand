@@ -21,4 +21,4 @@
  │ music under voices   6.3 dB down     4 dB down or more         passed      │ 
  └────────────────────────────────────────────────────────────────────────────┘ 
                                                                                 
- ↑↓ change  enter details  a approvals  u undo 2  ? keys  q quit                
+ ↑↓ change  enter details  a requests  u undo 2  ? keys  q quit                 
