@@ -32,8 +32,7 @@ tapeh render spot.tapeh.json -o out/spot.wav
   or another tempo that fits nearly as well (`other_bpm`) gets a note: listen first, or settle it with
   `--bpm` and `--beats-per-bar`.
 - **Clip positions** are on the timeline before cuts, the one `edit` uses. Cuts move everything after
-  them, which breaks sync with a picture: when the program length is fixed, the report of `edit --json`
-  has a note about it.
+  them, which breaks sync with a picture: when the program length is fixed, `edit` warns about it.
 - **Ducking is mid-side**: the ducker lowers the middle of the music between 150 Hz and 5 kHz, where
   the voice sits, and leaves the sides, the lows and the air alone, so the music keeps its size.
   `analyze --ducking` measures it from renders, over the parts where someone speaks: `voice_band_db`

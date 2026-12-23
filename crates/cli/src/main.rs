@@ -1088,9 +1088,9 @@ fn human(op: &str, out: &Value) -> String {
         }
         if op == "insert" {
             for p in out["report"]["set"].as_array().into_iter().flatten() { s.push_str(&format!("\n{}: {}", p["title"].as_str().unwrap_or(""), p["text"].as_str().unwrap_or(""))); }
-            for n in out["report"]["notes"].as_array().into_iter().flatten() { s.push_str(&format!("\nnote: {}", n.as_str().unwrap_or(""))); }
         }
         if let Some(t) = out["report"]["text"].as_str() { s.push_str(&format!("\n{t}")); }
+        for n in out["report"]["notes"].as_array().into_iter().flatten() { s.push_str(&format!("\nnote: {}", n.as_str().unwrap_or(""))); }
         return s;
     }
     serde_json::to_string_pretty(out).expect("JSON prints")
