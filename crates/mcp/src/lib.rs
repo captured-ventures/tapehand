@@ -58,7 +58,9 @@
 //! `dry_run: true` calls are never gated (they write nothing). A gated call returns a normal
 //! (not error) result `{"status": "needs_approval", "pending_id", "op", "args", "kind", "reason",
 //! ...}` and is appended to `<project dir>/.tapeh/pending.json` (deduplicated by project, op and
-//! arguments), for `tapeh auto` to show the user after the session. See [pending].
+//! arguments) as a request, for the user to answer: `tapeh auto` asks after its session, and
+//! `tapeh requests`, `tapeh approve` and `tapeh reject` do it at any time. `next` in the result says
+//! which of the two it will be ([Options::asks_after]). See [pending].
 //!
 //! # Plugins
 //!
@@ -101,6 +103,9 @@ pub struct Options {
     pub auto_mode: bool,
     /// Skip the approval gate (approved up front).
     pub yes: bool,
+    /// Whoever started the server asks the user about held calls after the session (`tapeh auto`
+    /// on a terminal). Otherwise nobody does, and the agent is told how the user can answer.
+    pub asks_after: bool,
     /// Directories (or files) outside the project directory that arguments may name.
     pub allow_paths: Vec<PathBuf>,
     /// Cuts longer than this need approval in auto mode.
@@ -124,6 +129,7 @@ impl Options {
             project: project.into(),
             auto_mode: false,
             yes: false,
+            asks_after: false,
             allow_paths: Vec::new(),
             max_cut_seconds: 30.0,
             max_cut_total_seconds: 120.0,
@@ -194,10 +200,11 @@ fn note(opts: &Options, op: &OpSpec) -> Option<String> {
 /// What the description of a gated op says in auto mode.
 fn gate_note(opts: &Options, op: &OpSpec) -> Option<String> {
     if !opts.gated() { return None; }
+    let held = if opts.asks_after { "is queued for the user to approve after the session" } else { "waits until the user approves it (they see it with `tapeh requests`)" };
     if tools::writes_output(op) {
         return Some(format!(
-            "APPROVAL GATE (this session): without `range` (a full render) this is not executed; it returns status needs_approval and is \
-             queued for the user to approve after the session. A `range` covering {:.0}% or more of the program, or longer than {} s, \
+            "APPROVAL GATE (this session): without `range` (a full render) this is not executed; it returns status needs_approval and \
+             {held}. A `range` covering {:.0}% or more of the program, or longer than {} s, \
              counts as a full render too. Pass a shorter `range` {{start, end}} for a preview, which runs.",
             FULL_RENDER_RATIO * 100.0,
             opts.max_preview_seconds
@@ -206,7 +213,7 @@ fn gate_note(opts: &Options, op: &OpSpec) -> Option<String> {
     if op.changes_project && op.scope == Scope::Project {
         return Some(format!(
             "APPROVAL GATE (this session): a call that would newly cut a region longer than {} s, or bring the material cut in this \
-             session to more than {} s in total, is not executed; it returns status needs_approval and is queued for the user. \
+             session to more than {} s in total, is not executed; it returns status needs_approval and {held}. \
              Other cuts run.",
             opts.max_cut_seconds, opts.max_cut_total_seconds
         ));
@@ -357,6 +364,17 @@ impl Inner {
         let item = pending::Item { id: String::new(), project, op: op.name.to_string(), args, kind: kind.to_string(), reason, details: extra };
         let (id, file) = pending::add(&self.dir, item.clone())?;
         eprintln!("tapeh mcp: {} needs approval ({}), queued as {id}", op.name, item.reason);
+        // A tool result can't ask the user anything, so it mustn't say that somebody will. It names only
+        // the command that shows the request: an agent with a shell could run `tapeh approve` itself.
+        let who = if self.opts.asks_after {
+            "It is queued and the user will be asked to approve it after this session; don't retry it.".to_string()
+        } else {
+            format!(
+                "It waits as request {id} until the user approves or rejects it. They aren't asked automatically, so tell them to run `{}`, \
+                 which shows it and how to answer. The answer is theirs: don't give it yourself, and don't retry the call.",
+                pending::command("requests", &self.project_file, None),
+            )
+        };
         let mut out = json!({
             "status": "needs_approval",
             "pending_id": id,
@@ -365,8 +383,7 @@ impl Inner {
             "kind": kind,
             "reason": item.reason,
             "pending_file": file.display().to_string(),
-            "next": "Not executed. It is queued and the user will be asked to approve it after this session; don't retry it. \
-                     Continue with other work (previews with range, analysis, shorter edits).",
+            "next": format!("Not executed. {who} Continue with other work (previews with range, analysis, shorter edits)."),
         });
         if let (Some(o), Value::Object(e)) = (out.as_object_mut(), item.details) { o.extend(e); }
         Ok(out)

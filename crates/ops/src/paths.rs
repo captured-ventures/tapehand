@@ -74,7 +74,7 @@ fn real(p: &Path) -> PathBuf {
 }
 
 /// Is `p` this file? By name, so that a file that isn't there counts too, or on disk.
-fn is_file(p: &Path, file: &Path) -> bool {
+pub fn is_file(p: &Path, file: &Path) -> bool {
     let (a, b) = (absolute(p), absolute(file));
     (within(&a, &b) && within(&b, &a)) || same_on_disk(p, &full(file))
 }

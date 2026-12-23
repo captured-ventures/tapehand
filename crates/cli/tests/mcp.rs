@@ -261,6 +261,10 @@ fn approval_gate_in_auto_mode() {
     assert_eq!(c["status"], "needs_approval", "{r}");
     assert_eq!(c["kind"], "full_render");
     assert_eq!(c["pending_id"], "p1");
+    // Nobody asks the user after this session, so the agent is told how they can answer.
+    let next = c["next"].as_str().unwrap();
+    for t in [format!("tell them to run `tapeh requests \"{}\"`", s.project_file().display()), "waits as request p1".into(), "don't give it yourself".into()] { assert!(next.contains(&t), "{t}: {next}"); }
+    assert!(!next.contains("will be asked") && !next.contains("tapeh approve"), "{next}");
     assert!(!s.proj().join("final.wav").exists());
     let pending: Value = serde_json::from_str(&std::fs::read_to_string(&pending_file).unwrap()).unwrap();
     assert_eq!(pending["items"][0]["op"], "render");
@@ -435,4 +439,153 @@ fn gate_counts_the_cut_total_of_the_session() {
     let r = srv.call("edit", json!({"action": "cut", "start": "0.5s", "end": "0.8s"}));
     assert_eq!(r["structuredContent"]["written"], true, "{r}");
     srv.finish();
+}
+
+/// `tapeh <args>` in the project's folder: exit code, the report, and what a person is shown.
+fn tapeh(s: &Scratch, args: &[&str]) -> (i32, Value, String) {
+    let run = |json: &[&str]| Command::new(TAPEH).args(args).args(json).current_dir(s.proj()).output().unwrap();
+    let o = run(&["--json"]);
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    (o.status.code().unwrap(), serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{args:?}: {e}: {err}")), err)
+}
+
+fn waiting(s: &Scratch) -> Vec<String> {
+    let (code, r, _) = tapeh(s, &["requests", "demo.tapeh.json"]);
+    assert_eq!(code, 0, "{r}");
+    r["requests"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).collect()
+}
+
+/// Hold these calls, in a session of their own.
+fn hold(s: &Scratch, calls: &[(&str, Value)]) {
+    let mut srv = Server::start(s, &["--auto-mode", "--max-cut-seconds", "0.1"]);
+    for (tool, args) in calls {
+        let r = srv.call(tool, args.clone());
+        assert_eq!(r["structuredContent"]["status"], "needs_approval", "{tool} {args}: {r}");
+    }
+    srv.finish();
+}
+
+#[test]
+fn the_user_approves_or_rejects_after_the_session() {
+    let s = Scratch::new("requests");
+    let list = |json: bool| {
+        let mut c = Command::new(TAPEH);
+        c.args(["requests", "demo.tapeh.json"]).current_dir(s.proj());
+        if json { c.arg("--json"); }
+        String::from_utf8(c.output().unwrap().stdout).unwrap()
+    };
+    assert_eq!(list(false).trim(), "nothing is waiting for your approval");
+    hold(&s, &[("render", json!({ "output": "renders/final.wav" })), ("edit", json!({ "action": "cut", "start": "0.2s", "end": "0.6s" })), ("render", json!({ "output": "renders/other.wav" }))]);
+    assert_eq!(waiting(&s), ["p1", "p2", "p3"]);
+    let text = list(false);
+    for t in ["3 requests are waiting", "p1 render (full_render) output renders/final.wav", "a full render (no range)", "tapeh approve \"demo.tapeh.json\" p1", "tapeh reject \"demo.tapeh.json\" p1", "p2 edit (long_cut) cut 0.20..0.60 s"] {
+        assert!(text.contains(t), "{t}: {text}");
+    }
+
+    assert!(text.contains(r#"arguments: {"output":"renders/final.wav"}"#), "{text}");
+
+    // A dry run says what it would do and changes nothing.
+    let (code, r, _) = tapeh(&s, &["approve", "demo.tapeh.json", "p1", "--dry-run"]);
+    assert_eq!((code, &r["executed"], &r["result"]["dry_run"]), (0, &json!(false), &json!(true)), "{r}");
+    tapeh(&s, &["reject", "demo.tapeh.json", "p1", "--dry-run"]);
+    assert!(!s.proj().join("renders").exists());
+    assert_eq!(waiting(&s), ["p1", "p2", "p3"]);
+
+    // Approved: it runs, and leaves the list.
+    let (code, r, _) = tapeh(&s, &["approve", "demo.tapeh.json", "p1"]);
+    assert_eq!(code, 0, "{r}");
+    assert_eq!((&r["decision"], &r["executed"], &r["result"]["frames"]), (&json!("approved"), &json!(true), &json!(48_000)), "{r}");
+    assert!(s.proj().join("renders/final.wav").is_file());
+    assert_eq!(waiting(&s), ["p2", "p3"]);
+    let (code, r, _) = tapeh(&s, &["approve", "demo.tapeh.json", "p2"]);
+    assert_eq!((code, &r["result"]["written"]), (0, &json!(true)), "{r}");
+    assert_eq!(s.project()["timeline"]["edits"].as_array().unwrap().len(), 1);
+
+    // Rejected: nothing runs, and it leaves the list.
+    let (code, r, _) = tapeh(&s, &["reject", "demo.tapeh.json", "p3"]);
+    assert_eq!((code, &r["decision"], &r["executed"]), (0, &json!("rejected"), &json!(false)), "{r}");
+    assert!(!s.proj().join("renders/other.wav").exists());
+    assert!(waiting(&s).is_empty());
+
+    // An answered one is gone, and its id isn't given to another request.
+    let (code, r, _) = tapeh(&s, &["approve", "demo.tapeh.json", "p1"]);
+    assert_eq!(code, 3, "{r}");
+    assert!(r["error"]["message"].as_str().unwrap().contains("no request \"p1\""), "{r}");
+    hold(&s, &[("render", json!({ "output": "renders/final.wav" }))]);
+    assert_eq!(waiting(&s), ["p4"]);
+    // A mistyped project isn't an empty list.
+    for args in [&["requests", "dmo.tapeh.json"][..], &["approve", "dmo.tapeh.json", "p4"], &["reject", "dmo.tapeh.json", "p4"]] {
+        let (code, r, _) = tapeh(&s, args);
+        assert_eq!(code, 4, "{r}");
+        assert!(r["error"]["message"].as_str().unwrap().contains("there is no project file"), "{r}");
+    }
+}
+
+/// What an agent writes can't clear the line and show another one in its place.
+#[test]
+fn a_request_cannot_draw_on_the_terminal() {
+    let s = Scratch::new("requests-escape");
+    hold(&s, &[("render", json!({ "output": "a.wav\u{1b}[2K\rp1 render output b.wav", "bus": "x\u{9b}2K" }))]);
+    let o = Command::new(TAPEH).args(["requests", "demo.tapeh.json"]).current_dir(s.proj()).output().unwrap();
+    let text = String::from_utf8(o.stdout).unwrap();
+    assert!(text.contains("a.wav?[2K?p1 render"), "{text:?}");
+    assert!(!text.chars().any(|c| c.is_control() && c != '\n' && c != '\r') && !text.contains("wav\r"), "{text:?}");
+}
+
+#[test]
+fn a_held_undo_is_dropped() {
+    let s = Scratch::new("requests-undo");
+    let op = |op: &str, args: Value| tapehand_ops::run_file(&s.project_file(), op, args, false).unwrap();
+    op("edit", json!({ "action": "cut", "start": "0.2s", "end": "0.6s" }));
+    op("edit", json!({ "action": "uncut", "start": "0.2s", "end": "0.6s" }));
+    hold(&s, &[("undo", json!({}))]); // it would bring the cut back
+    op("set", json!({ "target": "mix/main/gain", "value": -3 }));
+    let before = s.project();
+    let (code, r, _) = tapeh(&s, &["approve", "demo.tapeh.json", "p1"]);
+    assert_eq!((code, &r["decision"], &r["executed"]), (0, &json!("dropped"), &json!(false)), "{r}");
+    assert_eq!(s.project(), before, "the change made since is not undone");
+    assert!(waiting(&s).is_empty());
+}
+
+/// The list is a file anyone can edit: what it says is checked like a call from the agent.
+#[test]
+fn an_edited_request_is_refused() {
+    let s = Scratch::new("requests-edited");
+    hold(&s, &[("render", json!({ "output": "renders/final.wav" }))]);
+    let list = s.proj().join(".tapeh/pending.json");
+    let held = std::fs::read_to_string(&list).unwrap();
+    let before = || (std::fs::read(s.proj().join("audio/tone.wav")).unwrap(), std::fs::read(s.project_file()).unwrap());
+    let was = before();
+    let outside = s.root.join("elsewhere");
+    std::fs::create_dir_all(&outside).unwrap();
+    let there = outside.join("x.wav");
+    for (output, what) in [
+        ("../elsewhere/x.wav", "outside the project directory"),
+        (there.to_str().unwrap(), "outside the project directory"),
+        ("audio/tone.wav", "the audio file of track"),
+        ("demo.tapeh.json", "the project file"),
+        (".tapeh/pending.json", "in .tapeh"),
+    ] {
+        let mut v: Value = serde_json::from_str(&held).unwrap();
+        v["items"][0]["args"]["output"] = output.into();
+        std::fs::write(&list, v.to_string()).unwrap();
+        let (code, r, _) = tapeh(&s, &["approve", "demo.tapeh.json", "p1"]);
+        assert_eq!(code, 2, "{output}: {r}");
+        let m = r["error"]["message"].as_str().unwrap();
+        assert!(m.contains(what) && m.contains("still waiting"), "{output}: {m}");
+        assert_eq!(before(), was, "{output}");
+        assert!(!there.exists());
+        assert_eq!(waiting(&s), ["p1"]);
+    }
+    // Another op than the agent could have asked for is not a way round it either.
+    std::fs::write(&list, held.replace("\"render\"", "\"nonsense\"")).unwrap();
+    assert_eq!(tapeh(&s, &["approve", "demo.tapeh.json", "p1"]).0, 2);
+
+    // A folder the user allows, as for the server.
+    let mut v: Value = serde_json::from_str(&held).unwrap();
+    v["items"][0]["args"]["output"] = there.to_str().unwrap().into();
+    std::fs::write(&list, v.to_string()).unwrap();
+    let (code, r, _) = tapeh(&s, &["approve", "demo.tapeh.json", "p1", "--allow-paths", outside.to_str().unwrap()]);
+    assert_eq!(code, 0, "{r}");
+    assert!(there.is_file());
 }

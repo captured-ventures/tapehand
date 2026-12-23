@@ -365,12 +365,15 @@ enum Cmd {
         /// The project file served (it may not exist yet: the init tool creates it).
         project: PathBuf,
         /// Enforce the approval gate: a full render (no range), a cut longer than
-        /// --max-cut-seconds and init --force are queued in .tapeh/pending.json, not run.
+        /// --max-cut-seconds and init --force don't run; they wait for `tapeh approve`.
         #[arg(long)]
         auto_mode: bool,
         /// Approve everything up front (turns the approval gate off).
         #[arg(long)]
         yes: bool,
+        /// tapeh auto passes this when it asks the user about held calls itself.
+        #[arg(long, hide = true)]
+        asks_after: bool,
         /// Directories outside the project directory that tool arguments may name (repeatable).
         #[arg(long = "allow-paths", num_args = 1..)]
         allow_paths: Vec<PathBuf>,
@@ -388,6 +391,23 @@ enum Cmd {
         /// Let clients run the plugins installed on this computer (other people's native code).
         #[arg(long)]
         plugins: bool,
+    },
+    /// List what an agent asked for that waits for your approval (see mcp --auto-mode).
+    Requests { project: PathBuf },
+    /// Run a request an agent made, and take it off the list.
+    Approve {
+        project: PathBuf,
+        /// Which one, as listed by `tapeh requests` (p1).
+        id: String,
+        /// Directories outside the project directory that the request may name (repeatable).
+        #[arg(long = "allow-paths")]
+        allow_paths: Vec<PathBuf>,
+    },
+    /// Take a request an agent made off the list without running it.
+    Reject {
+        project: PathBuf,
+        /// Which one, as listed by `tapeh requests` (p1).
+        id: String,
     },
     /// Let headless Claude Code (`claude -p`) work on the project through the tapeh MCP tools
     /// toward a preset goal, then verify the result with tapehand's own checks and ask about
@@ -845,7 +865,7 @@ fn job(cmd: Cmd) -> Result<Job, OpError> {
         Cmd::Diff { project, a, b, threshold_db, max_regions } => P(project, "diff", obj(vec![
             ("a", some(a)), ("b", some(b)), ("threshold_db", opt(threshold_db)), ("max_regions", max_regions.map(|n| Value::from(n as u64))),
         ])),
-        Cmd::Mcp { .. } | Cmd::Auto { .. } | Cmd::Eval { .. } => unreachable!("mcp, auto and eval run from main"),
+        Cmd::Mcp { .. } | Cmd::Requests { .. } | Cmd::Approve { .. } | Cmd::Reject { .. } | Cmd::Auto { .. } | Cmd::Eval { .. } => unreachable!("they run from main"),
         Cmd::Op { name, project, args } => {
             let v: Value = serde_json::from_str(&args).map_err(|e| OpError::Usage(format!("--args is not JSON: {e}")))?;
             match project {
@@ -1081,11 +1101,36 @@ fn minutes(m: f64) -> Result<std::time::Duration, OpError> {
     Ok(std::time::Duration::from_secs_f64(m * 60.0))
 }
 
-/// `tapeh auto` / `tapeh eval`: ((report, human text), exit code).
+/// What became of a request, for people.
+fn answered(r: &Value) -> String {
+    let decision = r["decision"].as_str().unwrap_or("");
+    let mut s = format!("{} {decision}", r["id"].as_str().unwrap_or(""));
+    if r["dry_run"] == true { s = format!("{s} (dry run: nothing written, and it stays on the list)"); }
+    match decision {
+        "approved" => format!("{s}\n{}", human(r["op"].as_str().unwrap_or(""), &r["result"])),
+        "dropped" => format!("{s}\n{}", r["note"].as_str().unwrap_or("")),
+        _ => s,
+    }
+}
+
+/// The commands of the agent crate: ((report, human text), exit code).
 fn agent(cmd: Cmd, dry_run: bool) -> Result<((Value, String), u8), OpError> {
-    use tapehand_agent::{auto, eval, Approvals, AutoOptions, Preset};
+    use tapehand_agent::{auto, eval, requests, Approvals, AutoOptions, Preset};
     use std::io::IsTerminal;
     match cmd {
+        Cmd::Requests { project } => Ok((requests::list(&project)?, 0)),
+        Cmd::Approve { project, id, allow_paths } => {
+            // whoever types the command runs their own plugins, as with every other command
+            let allow = allow_paths.iter().map(|p| tapehand_ops::paths::absolute(p)).collect();
+            let r = requests::approve(&project, &id, &requests::Limits { allow, plugins: Some(Plugins::here()), dry_run })?;
+            let text = answered(&r);
+            Ok(((r, text), 0))
+        }
+        Cmd::Reject { project, id } => {
+            let r = requests::reject(&project, &id, dry_run)?;
+            let text = answered(&r);
+            Ok(((r, text), 0))
+        }
         Cmd::Auto { project, goal, preset, max_turns, max_budget_usd, model, yes, max_cut_seconds, max_cut_total_seconds, claude_bin, claude_args, plugins, timeout_minutes, answers } => {
             if dry_run { return Err(OpError::Usage("auto: --dry-run is not supported (use tapeh eval --dry-run to check tasks without Claude)".into())); }
             let preset = match preset { PresetArg::PodcastClean => Preset::PodcastClean, PresetArg::MusicBalance => Preset::MusicBalance, PresetArg::VideoMix => Preset::VideoMix };
@@ -1152,10 +1197,11 @@ fn main() -> ExitCode {
 
 fn real_main() -> ExitCode {
     let cli = Cli::parse();
-    if let Cmd::Mcp { project, auto_mode, yes, allow_paths, max_cut_seconds, max_cut_total_seconds, max_preview_seconds, plugins } = cli.cmd {
+    if let Cmd::Mcp { project, auto_mode, yes, asks_after, allow_paths, max_cut_seconds, max_cut_total_seconds, max_preview_seconds, plugins } = cli.cmd {
         let opts = tapehand_mcp::Options {
             auto_mode,
             yes,
+            asks_after,
             allow_paths,
             max_cut_seconds,
             max_cut_total_seconds,
@@ -1172,7 +1218,7 @@ fn real_main() -> ExitCode {
         };
     }
     let json = cli.json;
-    if matches!(cli.cmd, Cmd::Auto { .. } | Cmd::Eval { .. }) {
+    if matches!(cli.cmd, Cmd::Requests { .. } | Cmd::Approve { .. } | Cmd::Reject { .. } | Cmd::Auto { .. } | Cmd::Eval { .. }) {
         let (out, code) = match agent(cli.cmd, cli.dry_run) {
             Ok(x) => x,
             Err(e) => {
