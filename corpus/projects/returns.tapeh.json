@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sample_rate": 48000,
+  "tracks": [
+    { "id": "host", "file": "inputs/host.wav", "role": "voice", "gain_db": -2.0, "pan": 0.0, "mute": false,
+      "inserts": [ { "id": "clean", "kind": "voice_clean" }, { "id": "strip", "kind": "broadcast", "params": { "drive": 3 } } ],
+      "sends": [ { "bus": "hall", "level_db": -12.0 }, { "bus": "echo", "level_db": -18.0, "tap": "pre" } ] },
+    { "id": "guest", "file": "inputs/guest.wav", "role": "voice", "gain_db": -2.0, "pan": 0.3, "mute": false,
+      "sends": [ { "bus": "hall", "level_db": -15.0 }, { "bus": "stem", "level_db": 0.0 } ] },
+    { "id": "bed", "file": "inputs/music.wav", "role": "music", "gain_db": -10.0, "pan": 0.0, "mute": false, "duck_by": [ "host", "guest" ],
+      "sends": [ { "bus": "hall", "level_db": -20.0 } ] }
+  ],
+  "buses": [
+    { "id": "hall", "gain_db": -1.0, "return": true,
+      "inserts": [
+        { "id": "verb", "kind": "reverb", "params": { "decay": 1.8, "predelay": 25, "mix": 100 } },
+        { "id": "eq", "kind": "eq", "params": { "low_cut": 250, "high_gain": -4 } }
+      ] },
+    { "id": "echo", "gain_db": 0.0, "return": true, "inserts": [ { "id": "delay", "kind": "delay", "params": { "time": 250, "feedback": 40, "mix": 100 } } ] },
+    { "id": "stem", "gain_db": -3.0 }
+  ],
+  "timeline": {
+    "edits": [ { "op": "cut", "start": "1.5s", "end": "1.9s" } ],
+    "automation": [ { "target": "ch/guest/main/mute", "at": "3333ms", "value": true } ]
+  },
+  "master": { "gain_db": -1.0, "loudness": { "target_lufs": -16.0 }, "tail_ms": 2000 }
+}

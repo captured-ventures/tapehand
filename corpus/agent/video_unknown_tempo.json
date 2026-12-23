@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "name": "video_unknown_tempo",
+  "description": "A bed of unknown tempo, with a lead-in and an ending, has to loop under a longer video.",
+  "goal": "The audio for a 20 second product video. The voiceover is already in time with the picture. The music is too short: loop it so that it plays to the end of the video without ever losing the beat, and fade it out over the last second or two. Nobody wrote down its tempo. It is in 4/4, has a short swell before the first downbeat and dies away at the end; neither should be heard again when it repeats. Duck it under the voiceover, put the voice through the broadcast strip and master it.",
+  "preset": "video-mix",
+  "input": {
+    "kind": "video",
+    "lines": [
+      { "id": "line1", "seconds": 4.0, "level_db": -24, "at_s": 1.5 },
+      { "id": "line2", "seconds": 4.0, "level_db": -24, "at_s": 8.0 },
+      { "id": "line3", "seconds": 3.5, "level_db": -24, "at_s": 14.5 }
+    ],
+    "music": { "bars": 8, "bpm": 137, "level_db": -25, "lead_in_s": 0.7, "tail_s": 2.0 },
+    "seed": 44
+  },
+  "setup": [{ "op": "master", "args": { "length": "20s" } }],
+  "criteria": { "program_length": 960000, "music_to_end": true, "bar_s": 1.7518248175182483, "loop_within_s": [0.7, 14.715], "voice_starts_s": [1.5, 8.0, 14.5] },
+  "max_turns": 40,
+  "max_budget_usd": 1.0
+}

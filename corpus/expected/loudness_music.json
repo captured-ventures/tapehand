@@ -1,0 +1,24 @@
+{
+  "case": "loudness_music",
+  "platform": "windows-x86_64",
+  "inputs": {
+    "inputs/music.wav": "fdb22ef9ea9e671e9f1352a94d2d76622fbf952c96255a965980dbecbc6a78d6",
+    "inputs/noise.wav": "4bc68c3e76609722f69bf9c892e1cfc363cd256157102d4c400847ee992356a3"
+  },
+  "frames": 384000,
+  "sha256": "997afba12e998cf709d6230152266effb8e095a85e0608e7ddc354f0effb4f01",
+  "integrated_lufs": -9.373,
+  "true_peak_dbtp": -1.8,
+  "sample_peak_dbfs": [
+    -1.8,
+    -1.838
+  ],
+  "loudness": {
+    "achieved_lufs": -9.373,
+    "achieved_true_peak_dbtp": -1.8,
+    "gain_db": 14.79,
+    "pass": true,
+    "renders": 3,
+    "target_lufs": -9.0
+  }
+}

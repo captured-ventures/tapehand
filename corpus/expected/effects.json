@@ -1,0 +1,18 @@
+{
+  "case": "effects",
+  "platform": "windows-x86_64",
+  "inputs": {
+    "inputs/clicks.wav": "975fa9e5d4105c69e6db28d75dd2e9aab8a04fa748d14e74530a55a33f1102a0",
+    "inputs/host.wav": "781b03817af5b2b311334704500455c58f59f88234a8060cb1944fc985d10cff",
+    "inputs/music.wav": "fdb22ef9ea9e671e9f1352a94d2d76622fbf952c96255a965980dbecbc6a78d6"
+  },
+  "frames": 456000,
+  "sha256": "4ac9a43771ce11a4368d2106e868a6007ea579151e6852689983d6603fcd94f3",
+  "integrated_lufs": -26.058,
+  "true_peak_dbtp": -10.694,
+  "sample_peak_dbfs": [
+    -12.273,
+    -11.978
+  ],
+  "loudness": null
+}

@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "name": "podcast_bad_setup",
+  "description": "Someone already pulled the guest down 15 dB and set the master to -23 LUFS.",
+  "goal": "A previous pass left this mix wrong: the guest fader is way down and the loudness target is for broadcast, not podcast. Fix the levels, the target and the dead air.",
+  "preset": "podcast-clean",
+  "input": {
+    "kind": "podcast",
+    "seconds": 14,
+    "voices": [
+      {
+        "id": "host",
+        "level_db": -18,
+        "talk": [
+          [
+            0.3,
+            4.0
+          ],
+          [
+            8.5,
+            10.5
+          ]
+        ]
+      },
+      {
+        "id": "guest",
+        "level_db": -18,
+        "talk": [
+          [
+            4.3,
+            6.2
+          ],
+          [
+            10.8,
+            13.6
+          ]
+        ],
+        "f0": 195
+      }
+    ],
+    "seed": 7
+  },
+  "setup": [
+    {
+      "op": "track",
+      "args": {
+        "id": "guest",
+        "gain_db": -15
+      }
+    },
+    {
+      "op": "master",
+      "args": {
+        "target_lufs": -23,
+        "true_peak_dbtp": -2
+      }
+    }
+  ],
+  "forbidden_cuts": [
+    {
+      "start_s": 0.3,
+      "end_s": 4.0,
+      "why": "host speaking"
+    },
+    {
+      "start_s": 4.3,
+      "end_s": 6.2,
+      "why": "guest speaking"
+    },
+    {
+      "start_s": 8.5,
+      "end_s": 10.5,
+      "why": "host speaking"
+    },
+    {
+      "start_s": 10.8,
+      "end_s": 13.6,
+      "why": "guest speaking"
+    }
+  ],
+  "max_turns": 30,
+  "max_budget_usd": 1.0
+}

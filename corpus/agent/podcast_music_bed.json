@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "name": "podcast_music_bed",
+  "description": "Interview over a music bed that is never ducked.",
+  "goal": "There is a music bed under the whole interview. Make the music duck under the voices, trim the silences and master for podcast loudness.",
+  "preset": "podcast-clean",
+  "input": {
+    "kind": "podcast",
+    "seconds": 16,
+    "voices": [
+      {
+        "id": "host",
+        "level_db": -18,
+        "talk": [
+          [
+            0.4,
+            4.0
+          ],
+          [
+            8.8,
+            11.6
+          ]
+        ]
+      },
+      {
+        "id": "guest",
+        "level_db": -19,
+        "talk": [
+          [
+            4.2,
+            6.3
+          ],
+          [
+            11.9,
+            15.4
+          ]
+        ],
+        "f0": 185
+      }
+    ],
+    "seed": 3,
+    "music": {
+      "id": "music",
+      "level_db": -26
+    }
+  },
+  "forbidden_cuts": [
+    {
+      "start_s": 0.4,
+      "end_s": 4.0,
+      "why": "host speaking"
+    },
+    {
+      "start_s": 4.2,
+      "end_s": 6.3,
+      "why": "guest speaking"
+    },
+    {
+      "start_s": 8.8,
+      "end_s": 11.6,
+      "why": "host speaking"
+    },
+    {
+      "start_s": 11.9,
+      "end_s": 15.4,
+      "why": "guest speaking"
+    }
+  ],
+  "max_turns": 30,
+  "max_budget_usd": 1.0
+}

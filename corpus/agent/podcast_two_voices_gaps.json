@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "name": "podcast_two_voices_gaps",
+  "description": "Two voices taking turns with two long pauses; no music.",
+  "goal": "Clean up this two-person interview: remove the dead air between answers and bring it to podcast loudness. Don't cut anyone off.",
+  "preset": "podcast-clean",
+  "input": {
+    "kind": "podcast",
+    "seconds": 16,
+    "voices": [
+      {
+        "id": "host",
+        "level_db": -18,
+        "talk": [
+          [
+            0.3,
+            4.2
+          ],
+          [
+            9.6,
+            12.0
+          ]
+        ]
+      },
+      {
+        "id": "guest",
+        "level_db": -20,
+        "talk": [
+          [
+            4.5,
+            6.6
+          ],
+          [
+            12.3,
+            15.6
+          ]
+        ],
+        "f0": 190
+      }
+    ],
+    "seed": 1
+  },
+  "forbidden_cuts": [
+    {
+      "start_s": 0.3,
+      "end_s": 4.2,
+      "why": "host speaking"
+    },
+    {
+      "start_s": 4.5,
+      "end_s": 6.6,
+      "why": "guest speaking"
+    },
+    {
+      "start_s": 9.6,
+      "end_s": 12.0,
+      "why": "host speaking"
+    },
+    {
+      "start_s": 12.3,
+      "end_s": 15.6,
+      "why": "guest speaking"
+    }
+  ],
+  "max_turns": 30,
+  "max_budget_usd": 1.0
+}

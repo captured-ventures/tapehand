@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "name": "music_quiet_balanced",
+  "description": "Balanced stems, but the whole mix is very quiet.",
+  "goal": "The balance is fine, it's just far too quiet. Master it for streaming loudness without changing the balance.",
+  "preset": "music-balance",
+  "input": {
+    "kind": "music",
+    "seconds": 12,
+    "stems": [
+      {
+        "id": "drums",
+        "kind": "drums",
+        "level_db": -36
+      },
+      {
+        "id": "bass",
+        "kind": "bass",
+        "level_db": -37
+      },
+      {
+        "id": "pad",
+        "kind": "pad",
+        "level_db": -37
+      }
+    ],
+    "bpm": 90,
+    "seed": 10
+  },
+  "max_turns": 20,
+  "max_budget_usd": 1.0
+}

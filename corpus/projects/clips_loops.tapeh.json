@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "sample_rate": 48000,
+  "tracks": [
+    { "id": "vo", "file": "inputs/host.wav", "role": "voice", "gain_db": -3.0, "pan": 0.0, "mute": false,
+      "clips": [
+        { "id": "line-1", "start": "30f@29.97", "from": "250ms", "to": "2s", "fade_in_ms": 5, "fade_out_ms": 5 },
+        { "id": "line-2", "start": "5s", "file": "inputs/guest.wav", "from": "2.25s", "to": "3.9s", "gain_db": 2.0, "fade_in_ms": 5, "fade_out_ms": 5 }
+      ] },
+    { "id": "bed", "file": "inputs/music.wav", "role": "music", "gain_db": -12.0, "pan": 0.0, "mute": false,
+      "clips": [
+        { "id": "loop", "start": 0, "from": "500ms", "loop": { "start": "2s", "end": "4s", "crossfade_ms": 20 }, "fade_in_ms": 250, "fade_out_ms": 1500 }
+      ] },
+    { "id": "hit", "file": "inputs/clicks.wav", "role": "sfx", "gain_db": -6.0, "pan": 0.25, "mute": false,
+      "clips": [
+        { "id": "whole", "start": "9s", "loop": { "length": "1.5s", "crossfade_ms": 0 } }
+      ] }
+  ],
+  "timeline": { "edits": [ { "op": "cut", "start": "8s", "end": "8.5s" } ], "length": "360f@29.97" }
+}

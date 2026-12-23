@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "name": "video_loop_music",
+  "description": "Explainer with a placed voiceover and a music file half as long as the picture.",
+  "goal": "The audio for a 20 second explainer video. The voiceover is already placed in time with the picture. The music file is too short: loop it so it runs under the whole video. It is in 4/4 at 100 BPM, starts on a downbeat and has 4 full bars, so loop it on the bar. Fade it out over the last second or two, duck it under the voiceover, put the voice through the broadcast strip and master it.",
+  "preset": "video-mix",
+  "input": {
+    "kind": "video",
+    "lines": [
+      { "id": "line1", "seconds": 4.0, "level_db": -25, "at_s": 1.0 },
+      { "id": "line2", "seconds": 5.0, "level_db": -25, "at_s": 8.5 }
+    ],
+    "music": { "bars": 4, "bpm": 100, "level_db": -26 },
+    "seed": 41
+  },
+  "setup": [{ "op": "master", "args": { "length": "20s" } }],
+  "criteria": { "program_length": 960000, "music_to_end": true, "bar_s": 2.4, "voice_starts_s": [1.0, 8.5] },
+  "max_turns": 30,
+  "max_budget_usd": 1.0
+}

@@ -1,0 +1,4 @@
+# text is stored with LF, whatever the editor writes
+* text=auto
+crates/media/tests/data/* -text
+crates/media/tests/data/make.sh text eol=lf

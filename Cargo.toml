@@ -1,0 +1,48 @@
+[workspace]
+members = ["crates/*"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+tapehand-addr = { path = "crates/addr" }
+tapehand-agent = { path = "crates/agent" }
+tapehand-analysis = { path = "crates/analysis" }
+tapehand-core = { path = "crates/core" }
+tapehand-engine = { path = "crates/engine" }
+tapehand-mcp = { path = "crates/mcp" }
+tapehand-media = { path = "crates/media" }
+tapehand-ops = { path = "crates/ops" }
+tapehand-plugins = { path = "crates/plugins" }
+tapehand-project = { path = "crates/project" }
+tapehand-timeline = { path = "crates/timeline" }
+tapehand-wavio = { path = "crates/wavio" }
+windows = "0.62"
+rtrb = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+sha2 = "0.10"
+proptest = "1"
+rubato = { version = "5.1.1", default-features = false }
+schemars = "1"
+symphonia = { version = "0.6.1", default-features = false, features = ["aac", "flac", "isomp4", "mp3"] }
+
+[profile.release]
+opt-level = 3
+debug = "line-tables-only"
+codegen-units = 4
+
+[profile.dev.package.tapehand-analysis]
+# goes through whole files, sample by sample; overflow checks stay on
+opt-level = 2
+
+[profile.dev.package.tapehand-media]
+opt-level = 2
+
+[profile.dev.package."*"]
+# keep third-party code fast in debug builds (audio threads)
+opt-level = 2

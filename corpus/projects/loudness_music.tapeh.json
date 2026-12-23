@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "sample_rate": 48000,
+  "tracks": [
+    { "id": "music", "file": "inputs/music.wav", "role": "music", "gain_db": 0.0, "pan": 0.0, "mute": false },
+    { "id": "noise", "file": "inputs/noise.wav", "gain_db": -12.0, "pan": 0.0, "mute": false }
+  ],
+  "master": { "loudness": { "target_lufs": -9.0, "true_peak_dbtp": -1.5 } }
+}

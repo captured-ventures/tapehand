@@ -1,0 +1,18 @@
+{
+  "case": "gains_pans_mutes",
+  "platform": "windows-x86_64",
+  "inputs": {
+    "inputs/music.wav": "fdb22ef9ea9e671e9f1352a94d2d76622fbf952c96255a965980dbecbc6a78d6",
+    "inputs/noise.wav": "4bc68c3e76609722f69bf9c892e1cfc363cd256157102d4c400847ee992356a3",
+    "inputs/tone220.wav": "88098e0bdfb8a14f6c34288bab21e5af743aa5694235dc113e3d393fb36993b2"
+  },
+  "frames": 384000,
+  "sha256": "e15cb61029bf2f193f9f50af8bcf05f7e9ddf701f0b926914d2a3709f5c70618",
+  "integrated_lufs": -19.318,
+  "true_peak_dbtp": -14.629,
+  "sample_peak_dbfs": [
+    -15.357,
+    -18.693
+  ],
+  "loudness": null
+}

@@ -1,0 +1,11 @@
+[package]
+name = "tapehand-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Audio files in: WAV (tapehand-wavio), MP3, FLAC and AAC-LC (M4A, MP4, MOV, ADTS), decoded at their own rate and in sync."
+
+[dependencies]
+tapehand-wavio = { workspace = true }
+symphonia = { workspace = true }

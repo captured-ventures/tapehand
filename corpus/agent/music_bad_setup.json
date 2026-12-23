@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "name": "music_bad_setup",
+  "description": "A previous pass pushed the bass fader up 14 dB.",
+  "goal": "Someone pushed the bass fader way up. Fix the balance and master the mix for streaming.",
+  "preset": "music-balance",
+  "input": {
+    "kind": "music",
+    "seconds": 12,
+    "stems": [
+      {
+        "id": "drums",
+        "kind": "drums",
+        "level_db": -19
+      },
+      {
+        "id": "bass",
+        "kind": "bass",
+        "level_db": -20
+      },
+      {
+        "id": "chords",
+        "kind": "chords",
+        "level_db": -20
+      },
+      {
+        "id": "lead",
+        "kind": "lead",
+        "level_db": -21
+      }
+    ],
+    "bpm": 100,
+    "seed": 12
+  },
+  "setup": [
+    {
+      "op": "track",
+      "args": {
+        "id": "bass",
+        "gain_db": 14
+      }
+    }
+  ],
+  "max_turns": 25,
+  "max_budget_usd": 1.0
+}

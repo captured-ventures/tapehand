@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "name": "podcast_quiet_guest",
+  "description": "The guest was recorded 14 dB quieter than the host.",
+  "goal": "The guest is much quieter than the host. Even out the two voices, trim the long pause and master for podcast release.",
+  "preset": "podcast-clean",
+  "input": {
+    "kind": "podcast",
+    "seconds": 14,
+    "voices": [
+      {
+        "id": "host",
+        "level_db": -16,
+        "talk": [
+          [
+            0.2,
+            3.8
+          ],
+          [
+            8.4,
+            10.4
+          ]
+        ]
+      },
+      {
+        "id": "guest",
+        "level_db": -30,
+        "talk": [
+          [
+            4.1,
+            5.9
+          ],
+          [
+            10.6,
+            13.6
+          ]
+        ],
+        "f0": 200
+      }
+    ],
+    "seed": 2
+  },
+  "forbidden_cuts": [
+    {
+      "start_s": 0.2,
+      "end_s": 3.8,
+      "why": "host speaking"
+    },
+    {
+      "start_s": 4.1,
+      "end_s": 5.9,
+      "why": "guest speaking"
+    },
+    {
+      "start_s": 8.4,
+      "end_s": 10.4,
+      "why": "host speaking"
+    },
+    {
+      "start_s": 10.6,
+      "end_s": 13.6,
+      "why": "guest speaking"
+    }
+  ],
+  "max_turns": 30,
+  "max_budget_usd": 1.0
+}

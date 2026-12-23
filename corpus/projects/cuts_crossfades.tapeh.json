@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "sample_rate": 48000,
+  "tracks": [
+    { "id": "host", "file": "inputs/host.wav", "role": "voice", "gain_db": 0.0, "pan": -0.2, "mute": false },
+    { "id": "guest", "file": "inputs/guest.wav", "role": "voice", "gain_db": 0.0, "pan": 0.2, "mute": false }
+  ],
+  "timeline": {
+    "edits": [
+      { "op": "cut", "start": 48000, "end": 72000, "reason": "test" },
+      { "op": "cut", "start": 153600, "end": 187200, "reason": "test" },
+      { "op": "cut", "start": 288000, "end": 300000, "reason": "test" },
+      { "op": "cut", "start": 295000, "end": 310000, "reason": "overlaps the one before" }
+    ],
+    "crossfade_ms": 20.0
+  }
+}

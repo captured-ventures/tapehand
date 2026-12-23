@@ -1,0 +1,18 @@
+{
+  "case": "compressed",
+  "platform": "windows-x86_64",
+  "inputs": {
+    "inputs/sweep.flac": "858392f7d83d9a72904cd4d76d1ae833b767217b882c6ed642e81d3f413ab813",
+    "inputs/sweep.m4a": "a32a6268f7508e8040d4879ba378d09a3ca36b059365f4b2813d6e6854afd366",
+    "inputs/sweep.mp3": "2e5f4cd8676318efdbd1ef3337dceafa7a582114d948ac33af16b8f9b07699e0"
+  },
+  "frames": 144000,
+  "sha256": "cb3b5668572dbc89d9b57813badaeb187ce4847bd8e0fc60f67bb25b606b4ec7",
+  "integrated_lufs": -9.732,
+  "true_peak_dbtp": -3.317,
+  "sample_peak_dbfs": [
+    -3.455,
+    -8.259
+  ],
+  "loudness": null
+}

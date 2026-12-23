@@ -1,0 +1,24 @@
+[package]
+name = "tapehand-ops"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The tapehand operation set (spec §6.4): one function per op, JSON in and out, a registry with JSON Schemas, history and undo."
+
+[dependencies]
+tapehand-addr = { workspace = true }
+tapehand-analysis = { workspace = true }
+tapehand-engine = { workspace = true }
+tapehand-media = { workspace = true }
+tapehand-plugins = { workspace = true }
+tapehand-project = { workspace = true }
+tapehand-timeline = { workspace = true }
+tapehand-wavio = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+jsonschema = { version = "0.33", default-features = false }

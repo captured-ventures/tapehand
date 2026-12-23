@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "sample_rate": 48000,
+  "tracks": [
+    { "id": "tone", "file": "inputs/tone220.wav", "gain_db": -3.0, "pan": -0.5, "mute": false },
+    { "id": "noise", "file": "inputs/noise.wav", "gain_db": -6.0, "pan": 0.3, "mute": false },
+    { "id": "music", "file": "inputs/music.wav", "role": "music", "gain_db": 0.0, "pan": 0.0, "mute": true }
+  ],
+  "master": { "gain_db": -2.0 }
+}

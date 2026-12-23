@@ -1,0 +1,6 @@
+target/
+**/target/
+*.wav
+/out/
+crates/*/out/
+corpus/projects/inputs/

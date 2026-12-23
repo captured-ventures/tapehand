@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "sample_rate": 48000,
+  "tracks": [
+    { "id": "host", "file": "inputs/host.wav", "role": "voice", "gain_db": 0.0, "pan": 0.0, "mute": false,
+      "inserts": [ { "id": "bc", "kind": "broadcast", "params": { "drive": 6.0, "density": 5.0, "hpf": 1.0, "output": -6.0 } } ] },
+    { "id": "guest", "file": "inputs/guest.wav", "role": "voice", "gain_db": 0.0, "pan": 0.0, "mute": false,
+      "inserts": [ { "id": "bc", "kind": "broadcast" } ] }
+  ]
+}

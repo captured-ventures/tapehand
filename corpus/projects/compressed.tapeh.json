@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sample_rate": 48000,
+  "tracks": [
+    { "id": "mp3", "file": "inputs/sweep.mp3", "role": "music", "gain_db": -6.0, "pan": 0.0, "mute": false,
+      "clips": [
+        { "id": "loop", "start": 0, "from": "250ms", "loop": { "start": "300ms", "end": "900ms", "length": "3s", "crossfade_ms": 20 }, "fade_in_ms": 5, "fade_out_ms": 200 }
+      ] },
+    { "id": "aac", "file": "inputs/sweep.m4a", "role": "voice", "gain_db": -3.0, "pan": -0.5, "mute": false,
+      "clips": [ { "id": "late", "start": "1s" } ] },
+    { "id": "flac", "file": "inputs/sweep.flac", "role": "sfx", "gain_db": -9.0, "pan": 0.5, "mute": false }
+  ]
+}

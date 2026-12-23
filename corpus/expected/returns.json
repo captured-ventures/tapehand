@@ -1,0 +1,25 @@
+{
+  "case": "returns",
+  "platform": "windows-x86_64",
+  "inputs": {
+    "inputs/guest.wav": "77b560c2f145d6953812c68e2cb5d91876897def97eb2ec960d7d3c59d52240b",
+    "inputs/host.wav": "781b03817af5b2b311334704500455c58f59f88234a8060cb1944fc985d10cff",
+    "inputs/music.wav": "fdb22ef9ea9e671e9f1352a94d2d76622fbf952c96255a965980dbecbc6a78d6"
+  },
+  "frames": 460800,
+  "sha256": "99dd77e123a94d964fd6c4d55f432556de29a68f730330c952b70f92a4b664c4",
+  "integrated_lufs": -16.0,
+  "true_peak_dbtp": -4.7,
+  "sample_peak_dbfs": [
+    -6.868,
+    -7.438
+  ],
+  "loudness": {
+    "achieved_lufs": -16.0,
+    "achieved_true_peak_dbtp": -4.7,
+    "gain_db": 10.891,
+    "pass": true,
+    "renders": 2,
+    "target_lufs": -16.0
+  }
+}

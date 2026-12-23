@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "name": "video_place_voiceover",
+  "description": "Three voiceover files to place at given frames; the project has only the music.",
+  "goal": "Build the audio for a video that is 540 frames long at 29.97 fps. Three voiceover files go on one voice track: audio/line1.wav starts at frame 45, audio/line2.wav at frame 210 and audio/line3.wav at frame 390. The music is already in the project and is longer than the picture: let it run to the end with a short fade-out. Duck it under the voiceover, use the broadcast strip on the voice and master it.",
+  "preset": "video-mix",
+  "input": {
+    "kind": "video",
+    "lines": [
+      { "id": "line1", "seconds": 3.5, "level_db": -19 },
+      { "id": "line2", "seconds": 4.0, "level_db": -21 },
+      { "id": "line3", "seconds": 3.0, "level_db": -20 }
+    ],
+    "music": { "bars": 9, "bpm": 110, "level_db": -21 },
+    "seed": 42
+  },
+  "criteria": { "program_length": 864864, "music_to_end": true, "voice_starts_s": [1.502, 7.007, 13.013] },
+  "max_turns": 30,
+  "max_budget_usd": 1.0
+}

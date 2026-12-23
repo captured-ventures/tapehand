@@ -1,0 +1,10 @@
+[package]
+name = "tapehand-wavio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "RIFF/WAVE read and write: PCM 16, PCM 24 and float 32, mono or stereo, 48 kHz; resample-on-import from 8 to 384 kHz."
+
+[dependencies]
+rubato = { workspace = true }

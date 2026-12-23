@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "name": "music_buried_lead",
+  "description": "The lead is buried 20 dB under the rest.",
+  "goal": "I can't hear the lead melody at all. Bring it up so it sits with the band, keep the rest balanced and master for streaming.",
+  "preset": "music-balance",
+  "input": {
+    "kind": "music",
+    "seconds": 12,
+    "stems": [
+      {
+        "id": "drums",
+        "kind": "drums",
+        "level_db": -18
+      },
+      {
+        "id": "bass",
+        "kind": "bass",
+        "level_db": -19
+      },
+      {
+        "id": "chords",
+        "kind": "chords",
+        "level_db": -19
+      },
+      {
+        "id": "lead",
+        "kind": "lead",
+        "level_db": -40
+      }
+    ],
+    "bpm": 112,
+    "seed": 9
+  },
+  "max_turns": 25,
+  "max_budget_usd": 1.0
+}

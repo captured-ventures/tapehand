@@ -1,0 +1,20 @@
+[package]
+name = "tapehand-corpus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The tapehand conformance corpus v1 (spec §8): deterministic input generators, the runner and the expected-metrics check."
+
+[[bin]]
+name = "tapeh-corpus"
+path = "src/main.rs"
+
+[dependencies]
+tapehand-analysis = { workspace = true }
+tapehand-ops = { workspace = true }
+tapehand-project = { workspace = true }
+tapehand-wavio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }

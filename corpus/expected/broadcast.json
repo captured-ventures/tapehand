@@ -1,0 +1,17 @@
+{
+  "case": "broadcast",
+  "platform": "windows-x86_64",
+  "inputs": {
+    "inputs/guest.wav": "77b560c2f145d6953812c68e2cb5d91876897def97eb2ec960d7d3c59d52240b",
+    "inputs/host.wav": "781b03817af5b2b311334704500455c58f59f88234a8060cb1944fc985d10cff"
+  },
+  "frames": 384000,
+  "sha256": "70cd7dd9ec3f6a10aad972b0c87e12b875ba75c85eb91f34740e474699e17375",
+  "integrated_lufs": -19.324,
+  "true_peak_dbtp": -7.047,
+  "sample_peak_dbfs": [
+    -9.197,
+    -9.197
+  ],
+  "loudness": null
+}

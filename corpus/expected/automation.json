@@ -1,0 +1,17 @@
+{
+  "case": "automation",
+  "platform": "windows-x86_64",
+  "inputs": {
+    "inputs/music.wav": "fdb22ef9ea9e671e9f1352a94d2d76622fbf952c96255a965980dbecbc6a78d6",
+    "inputs/tone220.wav": "88098e0bdfb8a14f6c34288bab21e5af743aa5694235dc113e3d393fb36993b2"
+  },
+  "frames": 384000,
+  "sha256": "9c2f1f3a8683f63ff84a94c70f91f5a1ab5a858a3b355e47435659e9ac07cc08",
+  "integrated_lufs": -16.37,
+  "true_peak_dbtp": -8.638,
+  "sample_peak_dbfs": [
+    -8.686,
+    -8.852
+  ],
+  "loudness": null
+}

@@ -1,0 +1,8 @@
+# Licences of the crates in the release binaries (cargo about generate about.hbs), in order of
+# preference where a crate offers several.
+accepted = ["MIT", "Apache-2.0", "BSD-3-Clause", "ISC", "MPL-2.0", "Unicode-3.0"]
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-musl", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# this lists other people's software; the workspace's own crates are under LICENSE
+private = { ignore = true }

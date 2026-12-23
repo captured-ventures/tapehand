@@ -1,0 +1,12 @@
+[package]
+name = "tapehand-analysis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "tapehand signal analysis (spec §6.4 analyze / detect / diff): loudness, peaks, activity, silence, overlap, clipping, level jumps, crosstalk, buffer diffs."
+
+[dependencies]
+tapehand-engine = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }

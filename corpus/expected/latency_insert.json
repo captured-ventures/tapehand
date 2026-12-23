@@ -1,0 +1,17 @@
+{
+  "case": "latency_insert",
+  "platform": "windows-x86_64",
+  "inputs": {
+    "inputs/clicks.wav": "975fa9e5d4105c69e6db28d75dd2e9aab8a04fa748d14e74530a55a33f1102a0",
+    "inputs/host.wav": "781b03817af5b2b311334704500455c58f59f88234a8060cb1944fc985d10cff"
+  },
+  "frames": 384000,
+  "sha256": "a7da4f29d731b9e8934458db66bba59da884211a64abebf9f78314cc14a62da7",
+  "integrated_lufs": -23.421,
+  "true_peak_dbtp": -9.9,
+  "sample_peak_dbfs": [
+    -13.768,
+    -9.9
+  ],
+  "loudness": null
+}

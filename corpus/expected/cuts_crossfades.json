@@ -1,0 +1,17 @@
+{
+  "case": "cuts_crossfades",
+  "platform": "windows-x86_64",
+  "inputs": {
+    "inputs/guest.wav": "77b560c2f145d6953812c68e2cb5d91876897def97eb2ec960d7d3c59d52240b",
+    "inputs/host.wav": "781b03817af5b2b311334704500455c58f59f88234a8060cb1944fc985d10cff"
+  },
+  "frames": 304400,
+  "sha256": "13ca63feb9b6ed6c61263e4190078a4fa9463e8212bd323c12b72d0289b1f975",
+  "integrated_lufs": -19.29,
+  "true_peak_dbtp": -8.66,
+  "sample_peak_dbfs": [
+    -11.093,
+    -11.227
+  ],
+  "loudness": null
+}

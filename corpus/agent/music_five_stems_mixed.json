@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "name": "music_five_stems_mixed",
+  "description": "Five stems: a pad far too loud, the drums buried.",
+  "goal": "This rough mix has a pad that swamps everything and drums you can barely hear. Rebalance the five stems and master for streaming.",
+  "preset": "music-balance",
+  "input": {
+    "kind": "music",
+    "seconds": 12,
+    "stems": [
+      {
+        "id": "drums",
+        "kind": "drums",
+        "level_db": -38
+      },
+      {
+        "id": "bass",
+        "kind": "bass",
+        "level_db": -20
+      },
+      {
+        "id": "chords",
+        "kind": "chords",
+        "level_db": -21
+      },
+      {
+        "id": "lead",
+        "kind": "lead",
+        "level_db": -20
+      },
+      {
+        "id": "pad",
+        "kind": "pad",
+        "level_db": -6
+      }
+    ],
+    "bpm": 100,
+    "seed": 11
+  },
+  "max_turns": 25,
+  "max_budget_usd": 1.0
+}

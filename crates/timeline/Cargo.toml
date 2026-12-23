@@ -1,0 +1,10 @@
+[package]
+name = "tapehand-timeline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Ripple edits for tapehand: cut normalization, the output/source sample mapping, and equal-power crossfaded joins."
+
+[dev-dependencies]
+proptest = { workspace = true }

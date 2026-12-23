@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "name": "music_shared_room",
+  "description": "Dry stems that have to sit in one room; the bass stays dry.",
+  "goal": "These stems were recorded bone dry and sound like four separate files. Put the drums, chords and lead in the same room: one shared reverb, something like a medium studio live room, subtle enough that nobody would call it a reverb effect, with the lead a little wetter than the drums. Keep the bass dry so the low end stays tight. Balance the stems and master for streaming.",
+  "preset": "music-balance",
+  "input": {
+    "kind": "music",
+    "seconds": 12,
+    "stems": [
+      { "id": "drums", "kind": "drums", "level_db": -18 },
+      { "id": "bass", "kind": "bass", "level_db": -20 },
+      { "id": "chords", "kind": "chords", "level_db": -22 },
+      { "id": "lead", "kind": "lead", "level_db": -24 }
+    ],
+    "bpm": 104,
+    "seed": 21
+  },
+  "criteria": { "shared_reverb": { "tracks": ["drums", "chords", "lead"], "dry": ["bass"], "wet_lu": [-22, -7] } },
+  "max_turns": 30,
+  "max_budget_usd": 1.0
+}

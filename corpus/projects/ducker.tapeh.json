@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "sample_rate": 48000,
+  "tracks": [
+    { "id": "host", "file": "inputs/host.wav", "role": "voice", "gain_db": 0.0, "pan": 0.0, "mute": false },
+    { "id": "guest", "file": "inputs/guest.wav", "role": "voice", "gain_db": 0.0, "pan": 0.0, "mute": false },
+    { "id": "bed", "file": "inputs/music.wav", "role": "music", "gain_db": -10.0, "pan": 0.0, "mute": false, "duck_by": [ "host", "guest" ] }
+  ],
+  "master": { "ducker": { "depth": 12.0 } }
+}

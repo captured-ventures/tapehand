@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "sample_rate": 48000,
+  "tracks": [
+    { "id": "tone", "file": "inputs/tone220.wav", "gain_db": 0.0, "pan": 0.0, "mute": false },
+    { "id": "music", "file": "inputs/music.wav", "role": "music", "gain_db": -6.0, "pan": 0.0, "mute": false }
+  ],
+  "timeline": {
+    "automation": [
+      { "target": "ch/tone/main/gain", "at": 48000, "value_db": -12.0, "glide_ms": 500.0 },
+      { "target": "ch/tone/main/pan", "at": 96000, "value": 0.7 },
+      { "target": "ch/music/main/pan", "at": 120000, "value": -1.0, "glide_ms": 250.0 },
+      { "target": "ch/tone/main/mute", "at": 144000, "value": true },
+      { "target": "mix/main/gain", "at": 168000, "value_db": -6.0, "glide_ms": 1000.0 },
+      { "target": "mix/main/mute", "at": 360000, "value": true }
+    ]
+  }
+}

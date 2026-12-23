@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "name": "podcast_boxy_guest",
+  "description": "The guest's room rings around 400 Hz and rumbles at 50 Hz; the host is fine.",
+  "goal": "An interview. The host was in a studio, but the guest sounds like they are talking from inside a cupboard, and there is a rumble under them. Get rid of the boxiness and the rumble without making the guest sound thin, match the two voices, and master for podcast loudness.",
+  "preset": "podcast-clean",
+  "input": {
+    "kind": "podcast",
+    "seconds": 16,
+    "voices": [
+      { "id": "host", "level_db": -25, "talk": [[0.3, 4.0], [8.4, 11.8]] },
+      { "id": "guest", "level_db": -31, "f0": 190, "talk": [[4.4, 8.0], [12.2, 15.7]], "resonance": { "hz": 400, "db": 15, "q": 4 }, "rumble_db": -44 }
+    ],
+    "bleed_db": -45,
+    "seed": 23
+  },
+  "criteria": { "resonance": { "track": "guest", "hz": 400, "cut_db": [7, 18] } },
+  "forbidden_cuts": [
+    { "start_s": 0.3, "end_s": 4.0, "why": "host speaking" },
+    { "start_s": 4.4, "end_s": 8.0, "why": "guest speaking" },
+    { "start_s": 8.4, "end_s": 11.8, "why": "host speaking" },
+    { "start_s": 12.2, "end_s": 15.7, "why": "guest speaking" }
+  ],
+  "max_turns": 30,
+  "max_budget_usd": 1.0
+}

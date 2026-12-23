@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "sample_rate": 48000,
+  "tracks": [
+    { "id": "host", "file": "inputs/host.wav", "role": "voice", "gain_db": 0.0, "pan": 0.0, "mute": false,
+      "inserts": [
+        { "id": "eq", "kind": "eq", "params": { "low_cut": 80, "low_freq": 180, "low_gain": -2.5, "bell1_freq": 420, "bell1_gain": -6, "bell1_q": 2, "bell2_freq": 2800, "bell2_gain": 3, "high_freq": 9000, "high_gain": 2, "high_cut": 16000, "output": 1 } },
+        { "id": "comp", "kind": "compressor", "params": { "threshold": -30, "ratio": 3.5, "knee": 8, "attack": 6, "release": 140, "makeup": 5, "sc_low_cut": 120 } }
+      ] },
+    { "id": "bed", "file": "inputs/music.wav", "role": "music", "gain_db": -9.0, "pan": 0.0, "mute": false,
+      "inserts": [
+        { "id": "crush", "kind": "compressor", "params": { "threshold": -34, "ratio": 8, "attack": 1, "release": 60, "mix": 40 } },
+        { "id": "room", "kind": "reverb", "params": { "decay": 0.9, "size": 8, "mix": 20, "width": 60 } }
+      ] },
+    { "id": "hit", "file": "inputs/clicks.wav", "role": "sfx", "gain_db": -6.0, "pan": 0.25, "mute": false,
+      "inserts": [ { "id": "echo", "kind": "delay", "params": { "time": 333.3, "feedback": 45, "ping_pong": 1, "low_cut": 200, "high_cut": 5000, "mix": 35 } } ] }
+  ],
+  "timeline": { "automation": [ { "target": "ch/bed/main/gain", "at": "2.1s", "value_db": -15.0, "glide_ms": 300 } ] },
+  "master": { "tail_ms": 1500 }
+}

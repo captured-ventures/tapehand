@@ -1,0 +1,16 @@
+[package]
+name = "tapehand-test-plugin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "A small VST3 and CLAP plugin for the tests of the plugin host, which can also crash and hang."
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+clap-sys = "0.6.0"
+vst3 = "0.3.0"

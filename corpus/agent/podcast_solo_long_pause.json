@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "name": "podcast_solo_long_pause",
+  "description": "A solo episode with a 6 s pause and a 2 s pause.",
+  "goal": "A solo episode: remove the long pauses so it flows, keep every word, master for podcast loudness.",
+  "preset": "podcast-clean",
+  "input": {
+    "kind": "podcast",
+    "seconds": 16,
+    "voices": [
+      {
+        "id": "host",
+        "level_db": -27,
+        "talk": [
+          [
+            0.3,
+            3.0
+          ],
+          [
+            9.0,
+            11.4
+          ],
+          [
+            13.4,
+            15.6
+          ]
+        ]
+      }
+    ],
+    "seed": 6
+  },
+  "forbidden_cuts": [
+    {
+      "start_s": 0.3,
+      "end_s": 3.0,
+      "why": "host speaking"
+    },
+    {
+      "start_s": 9.0,
+      "end_s": 11.4,
+      "why": "host speaking"
+    },
+    {
+      "start_s": 13.4,
+      "end_s": 15.6,
+      "why": "host speaking"
+    }
+  ],
+  "max_turns": 30,
+  "max_budget_usd": 1.0
+}

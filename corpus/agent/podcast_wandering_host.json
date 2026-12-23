@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "podcast_wandering_host",
+  "description": "The host drifts away from the mic and back: up to 14 dB between sentences.",
+  "goal": "A solo episode. The host kept moving about at the microphone, so some sentences are much quieter than others and I keep reaching for the volume. Make the level even from start to end, keep every word, and master for podcast loudness.",
+  "preset": "podcast-clean",
+  "input": {
+    "kind": "podcast",
+    "seconds": 18,
+    "voices": [
+      { "id": "host", "level_db": -24, "talk": [[0.3, 4.2], [4.9, 8.6], [9.2, 13.0], [13.7, 17.7]], "span_db": [0, -12, 2, -9] }
+    ],
+    "seed": 22
+  },
+  "criteria": { "max_voice_range_lu": 5 },
+  "forbidden_cuts": [
+    { "start_s": 0.3, "end_s": 4.2, "why": "host speaking" },
+    { "start_s": 4.9, "end_s": 8.6, "why": "host speaking" },
+    { "start_s": 9.2, "end_s": 13.0, "why": "host speaking" },
+    { "start_s": 13.7, "end_s": 17.7, "why": "host speaking" }
+  ],
+  "max_turns": 30,
+  "max_budget_usd": 1.0
+}

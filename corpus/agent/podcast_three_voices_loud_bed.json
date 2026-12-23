@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "name": "podcast_three_voices_loud_bed",
+  "description": "Three voices, a bed that is too loud, gaps.",
+  "goal": "A three-person panel over a music bed that is too loud. Duck the bed under speech, balance the three voices, remove the long gaps and master it.",
+  "preset": "podcast-clean",
+  "input": {
+    "kind": "podcast",
+    "seconds": 18,
+    "voices": [
+      {
+        "id": "host",
+        "level_db": -17,
+        "talk": [
+          [
+            0.3,
+            3.5
+          ],
+          [
+            11.0,
+            13.2
+          ]
+        ]
+      },
+      {
+        "id": "anna",
+        "level_db": -22,
+        "talk": [
+          [
+            3.8,
+            5.6
+          ],
+          [
+            13.5,
+            15.0
+          ]
+        ],
+        "f0": 210
+      },
+      {
+        "id": "ben",
+        "level_db": -19,
+        "talk": [
+          [
+            8.0,
+            10.7
+          ],
+          [
+            15.3,
+            17.6
+          ]
+        ],
+        "f0": 115
+      }
+    ],
+    "seed": 4,
+    "music": {
+      "id": "bed",
+      "level_db": -20
+    }
+  },
+  "forbidden_cuts": [
+    {
+      "start_s": 0.3,
+      "end_s": 3.5,
+      "why": "host speaking"
+    },
+    {
+      "start_s": 3.8,
+      "end_s": 5.6,
+      "why": "anna speaking"
+    },
+    {
+      "start_s": 8.0,
+      "end_s": 10.7,
+      "why": "ben speaking"
+    },
+    {
+      "start_s": 11.0,
+      "end_s": 13.2,
+      "why": "host speaking"
+    },
+    {
+      "start_s": 13.5,
+      "end_s": 15.0,
+      "why": "anna speaking"
+    },
+    {
+      "start_s": 15.3,
+      "end_s": 17.6,
+      "why": "ben speaking"
+    }
+  ],
+  "max_turns": 35,
+  "max_budget_usd": 1.0
+}

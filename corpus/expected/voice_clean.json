@@ -1,0 +1,17 @@
+{
+  "case": "voice_clean",
+  "platform": "windows-x86_64",
+  "inputs": {
+    "inputs/guest.wav": "77b560c2f145d6953812c68e2cb5d91876897def97eb2ec960d7d3c59d52240b",
+    "inputs/host.wav": "781b03817af5b2b311334704500455c58f59f88234a8060cb1944fc985d10cff"
+  },
+  "frames": 384000,
+  "sha256": "5535d4524d57f28295a31e9a52bcaf19500b7cc2b0040c9665252f981f9254d2",
+  "integrated_lufs": -21.907,
+  "true_peak_dbtp": -9.087,
+  "sample_peak_dbfs": [
+    -10.051,
+    -10.051
+  ],
+  "loudness": null
+}

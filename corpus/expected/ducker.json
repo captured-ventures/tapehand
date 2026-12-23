@@ -1,0 +1,18 @@
+{
+  "case": "ducker",
+  "platform": "windows-x86_64",
+  "inputs": {
+    "inputs/guest.wav": "77b560c2f145d6953812c68e2cb5d91876897def97eb2ec960d7d3c59d52240b",
+    "inputs/host.wav": "781b03817af5b2b311334704500455c58f59f88234a8060cb1944fc985d10cff",
+    "inputs/music.wav": "fdb22ef9ea9e671e9f1352a94d2d76622fbf952c96255a965980dbecbc6a78d6"
+  },
+  "frames": 384000,
+  "sha256": "34519c53eb0523c498f07a5a883cab7526240c79c5a36b594ef9944b05bd3955",
+  "integrated_lufs": -18.649,
+  "true_peak_dbtp": -7.796,
+  "sample_peak_dbfs": [
+    -10.216,
+    -10.223
+  ],
+  "loudness": null
+}

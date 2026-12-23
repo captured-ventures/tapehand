@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "name": "video_wide_loud_music",
+  "description": "Loud, wide music burying a quiet voiceover; it has to loop too.",
+  "goal": "A 15 second product teaser. The voiceover is quiet and gets lost in the music, which is loud and very wide. Make the voice clear without making the music sound small, keep the music going to the end of the video (4/4 at 120 BPM, 4 full bars from a downbeat) and master it. The voiceover is already in sync: don't move it.",
+  "preset": "video-mix",
+  "input": {
+    "kind": "video",
+    "lines": [
+      { "id": "line1", "seconds": 3.0, "level_db": -28, "f0": 190, "at_s": 2.0 },
+      { "id": "line2", "seconds": 4.5, "level_db": -28, "f0": 190, "at_s": 7.0 }
+    ],
+    "music": { "bars": 4, "bpm": 120, "level_db": -17, "sides_db": -16 },
+    "seed": 43
+  },
+  "setup": [{ "op": "master", "args": { "length": "15s" } }],
+  "criteria": { "program_length": 720000, "music_to_end": true, "bar_s": 2.0, "voice_starts_s": [2.0, 7.0] },
+  "max_turns": 30,
+  "max_budget_usd": 1.0
+}

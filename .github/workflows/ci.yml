@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # The tests go through minutes of audio: unoptimised they took half an hour. Overflow checks and
+  # debug assertions stay on, and the renders' bits don't depend on the optimisation level (the
+  # corpus hashes are checked at this level here and at the release level in release.yml).
+  CARGO_PROFILE_DEV_OPT_LEVEL: 2
+  CARGO_PROFILE_TEST_OPT_LEVEL: 2
+
+jobs:
+  build-test:
+    name: test + release build (${{ matrix.name }})
+    # Blacksmith's runners, through the organization's app. release.yml stays on GitHub's own, so
+    # before a release the reference mixes are checked on a second kind of machine. Pull requests
+    # from forks run on GitHub's too: Blacksmith doesn't say how it keeps strangers' code apart.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, runner: blacksmith-4vcpu-windows-2025, github: windows-2025 }
+          - { name: linux, runner: blacksmith-4vcpu-ubuntu-2404, github: ubuntu-24.04 }
+          # Apple silicon; the smallest there is, and per minute about ten times a Linux one
+          - { name: macos, runner: blacksmith-6vcpu-macos-latest, github: macos-latest }
+    runs-on: ${{ github.event.pull_request.head.repo.fork && matrix.github || matrix.runner }}
+    # GitHub's Windows machines took 40 minutes for what takes Blacksmith's 8
+    timeout-minutes: ${{ github.event.pull_request.head.repo.fork && 90 || 45 }}
+    env:
+      # GitHub's virtual Macs are too slow for the real-time test (crates/engine/tests/selftest.rs)
+      TAPEHAND_SLOW_MACHINE: ${{ github.event.pull_request.head.repo.fork && matrix.name == 'macos' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # The workspace pins no rust-version; development uses Rust 1.100 stable.
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Includes the engine's numeric selftest (crates/engine/tests/selftest.rs), which runs the
+      # real-time engine thread with two test tones; no audio devices are needed.
+      - name: cargo test --workspace
+        run: cargo test --workspace --locked
+
+      - name: cargo build --release
+        run: cargo build --release --locked

@@ -1,0 +1,214 @@
+name: Release
+
+# Pushing a tag v<version> builds tapeh for Windows, Linux and macOS, checks the binaries and publishes them
+# as a GitHub release. A pull request that touches this file, the licence list or the
+# dependencies builds and checks the same archives, as workflow artifacts, and publishes nothing.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [".github/workflows/release.yml", "about.toml", "about.hbs", "Cargo.lock"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    strategy:
+      matrix:
+        include:
+          # the C runtime goes into the .exe: nothing to install on a clean machine
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            host_target: x86_64-pc-windows-msvc
+            exe: .exe
+            rustflags: "-C target-feature=+crt-static"
+            test_plugin: tapehand_test_plugin.dll
+            in_bundle: x86_64-win/Tapeh Test.vst3
+          # static: runs in any Linux container, whatever its libc. A static program can't load
+          # plugins, so the helper that does is a glibc one.
+          - name: linux-x64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            host_target: x86_64-unknown-linux-gnu
+            exe: ""
+            rustflags: ""
+            test_plugin: libtapehand_test_plugin.so
+            in_bundle: x86_64-linux/Tapeh Test.so
+          # Apple silicon only; one for Intel Macs would be x86_64-apple-darwin on macos-26-intel
+          - name: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            host_target: aarch64-apple-darwin
+            exe: ""
+            rustflags: ""
+            test_plugin: libtapehand_test_plugin.dylib
+            in_bundle: MacOS/Tapeh Test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: the tag is the version in Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"\r*$/\1/p' Cargo.toml)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::tag $GITHUB_REF_NAME, but Cargo.toml says $version"; exit 1; }
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }},${{ matrix.host_target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: cargo build --release
+        run: |
+          cargo build --release --locked --target ${{ matrix.target }} -p tapehand-cli --bin tapeh -p tapehand-corpus --bin tapeh-corpus
+          cargo build --release --locked --target ${{ matrix.host_target }} -p tapehand-plugin-host -p tapehand-test-plugin
+          mkdir out
+          cp target/${{ matrix.target }}/release/tapeh${{ matrix.exe }} target/${{ matrix.host_target }}/release/tapeh-plugin-host${{ matrix.exe }} out/
+
+      # Every reference mix, rendered by this tapeh; on Windows down to the SHA-256.
+      - name: the reference mixes
+        run: |
+          cd target/${{ matrix.target }}/release
+          ./tapeh${{ matrix.exe }} --version
+          ./tapeh-corpus check ./tapeh${{ matrix.exe }}
+
+      # with the two programs as they are shipped, and the plugin the tests use, in both formats
+      - name: a mix through a plugin
+        env:
+          TAPEH_PLUGIN_PATH: ${{ runner.temp }}/plugins
+        run: |
+          bundled="$TAPEH_PLUGIN_PATH/Tapeh Test.vst3/Contents/${{ matrix.in_bundle }}"
+          mkdir -p "$(dirname "$bundled")" mix
+          cp "target/${{ matrix.host_target }}/release/${{ matrix.test_plugin }}" "$bundled"
+          cp "$bundled" "$TAPEH_PLUGIN_PATH/Tapeh Test.clap"
+          target/${{ matrix.target }}/release/tapeh-corpus generate
+          cp corpus/projects/inputs/host.wav mix/
+          out/tapeh init mix/p.tapeh.json
+          out/tapeh add-track mix/p.tapeh.json host.wav
+          for kind in vst3 clap; do
+            cp mix/p.tapeh.json mix/$kind.tapeh.json
+            out/tapeh insert mix/$kind.tapeh.json add host $kind --plugin "Tapeh Test Gain" --param "Gain=-6 dB"
+            out/tapeh render mix/$kind.tapeh.json -o $kind.wav --json | tee mix/report.json
+            grep "\"kind\":\"$kind\"" mix/report.json | grep -q '"name":"Tapeh Test Gain"'
+          done
+          cmp mix/vst3.wav mix/clap.wav
+
+      - name: the helper runs on glibc 2.34 (Ubuntu 22.04, Debian 12) and later
+        if: runner.os == 'Linux'
+        run: |
+          needs=$(objdump -T out/tapeh-plugin-host | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+          echo "$needs"
+          [ "$(printf '%s\n' "$needs" GLIBC_2.34 | sort -V | tail -1)" = GLIBC_2.34 ]
+
+      # signed by the linker, for this file only: a changed one is killed when it starts
+      - name: the programs run on macOS 11 and later, and need nothing but the system
+        if: runner.os == 'macOS'
+        run: |
+          for f in out/*; do
+            codesign --verify --strict "$f"
+            vtool -show-build "$f" | grep -q 'minos 11\.0'
+            if otool -L "$f" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)'; then exit 1; fi
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binary-${{ matrix.name }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 5
+
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: binary-*
+
+      - name: licences of the crates in the binaries
+        env:
+          VERSION: "0.9.3"
+          SHA256: "3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4"
+        run: |
+          name=cargo-about-$VERSION-x86_64-unknown-linux-musl
+          curl -sSfL --retry 3 -o about.tar.gz "https://github.com/EmbarkStudios/cargo-about/releases/download/$VERSION/$name.tar.gz"
+          echo "$SHA256  about.tar.gz" | sha256sum -c
+          tar xzf about.tar.gz
+          "$name/cargo-about" about generate --locked --fail --workspace -c about.toml about.hbs -o THIRD-PARTY-LICENSES.txt
+          grep -q "symphonia" THIRD-PARTY-LICENSES.txt
+          grep -q "vst3" THIRD-PARTY-LICENSES.txt
+          grep -q "clap-sys" THIRD-PARTY-LICENSES.txt
+
+      - name: archives
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"\r*$/\1/p' Cargo.toml)
+          mkdir dist
+          for name in windows-x64 linux-x64 macos-arm64; do
+            dir=tapeh-$version-$name
+            mkdir "$dir"
+            cp binary-$name/* README.md LICENSE THIRD-PARTY-LICENSES.txt "$dir/"
+            case $name in
+              windows-*) zip -qr "dist/$dir.zip" "$dir" ;;
+              *) chmod +x "$dir/tapeh" "$dir/tapeh-plugin-host"; tar czf "dist/$dir.tar.gz" "$dir" ;;
+            esac
+          done
+          (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS && ls -l)
+
+      # as a user would, on a system without glibc
+      - name: the Linux archive runs in Alpine
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" alpine sh -c '
+            cd /tmp && tar xzf /dist/tapeh-*-linux-x64.tar.gz && cd tapeh-* && ./tapeh --version && ./tapeh init a.tapeh.json && ./tapeh info a.tapeh.json'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "tapeh ${GITHUB_REF_NAME#v}" --generate-notes

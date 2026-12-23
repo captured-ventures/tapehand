@@ -1,0 +1,19 @@
+The programs tapeh and tapeh-plugin-host contain the following third-party software. Licence texts follow the list.
+Software under the Mozilla Public License 2.0 is unmodified; its source is at the address given.
+
+{{#each crates}}
+- {{package.name}} {{package.version}}: {{{license}}}{{#if package.repository}}, {{package.repository}}{{/if}}
+{{/each}}
+- The Rust standard library: MIT OR Apache-2.0, https://github.com/rust-lang/rust
+- The VST 3 interface definitions (in tapeh-plugin-host, through the vst3 crate): MIT, Copyright 2025 Steinberg Media Technologies GmbH, https://github.com/steinbergmedia/vst3sdk
+- The CLAP interface definitions (in tapeh-plugin-host, through the clap-sys crate): MIT, Copyright 2021 Alexandre BIQUE, https://github.com/free-audio/clap
+- musl libc (in the Linux tapeh): MIT, Copyright 2005-2020 Rich Felker, et al., https://musl.libc.org
+{{#each licenses}}
+
+================================================================================
+{{{name}}}
+
+Used by:{{#each used_by}} {{crate.name}} {{crate.version}}{{#unless @last}},{{/unless}}{{/each}}
+
+{{{text}}}
+{{/each}}

@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "name": "podcast_hot_voices",
+  "description": "Two hot voices (peaks near full scale) and one pause.",
+  "goal": "These voices were recorded far too hot. Bring the episode to the podcast loudness and true-peak targets without clipping, and trim the pause.",
+  "preset": "podcast-clean",
+  "input": {
+    "kind": "podcast",
+    "seconds": 12,
+    "voices": [
+      {
+        "id": "host",
+        "level_db": -8,
+        "talk": [
+          [
+            0.2,
+            3.6
+          ],
+          [
+            6.8,
+            8.4
+          ]
+        ]
+      },
+      {
+        "id": "guest",
+        "level_db": -9,
+        "talk": [
+          [
+            3.9,
+            4.5
+          ],
+          [
+            8.7,
+            11.7
+          ]
+        ],
+        "f0": 175
+      }
+    ],
+    "seed": 5
+  },
+  "forbidden_cuts": [
+    {
+      "start_s": 0.2,
+      "end_s": 3.6,
+      "why": "host speaking"
+    },
+    {
+      "start_s": 3.9,
+      "end_s": 4.5,
+      "why": "guest speaking"
+    },
+    {
+      "start_s": 6.8,
+      "end_s": 8.4,
+      "why": "host speaking"
+    },
+    {
+      "start_s": 8.7,
+      "end_s": 11.7,
+      "why": "guest speaking"
+    }
+  ],
+  "max_turns": 30,
+  "max_budget_usd": 1.0
+}

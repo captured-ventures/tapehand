@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "name": "music_hot_drums",
+  "description": "Drums 12 dB above the other stems.",
+  "goal": "The drums are far too loud for this mix. Balance the stems so nothing sticks out and master it for streaming.",
+  "preset": "music-balance",
+  "input": {
+    "kind": "music",
+    "seconds": 12,
+    "stems": [
+      {
+        "id": "drums",
+        "kind": "drums",
+        "level_db": -8
+      },
+      {
+        "id": "bass",
+        "kind": "bass",
+        "level_db": -21
+      },
+      {
+        "id": "chords",
+        "kind": "chords",
+        "level_db": -20
+      },
+      {
+        "id": "lead",
+        "kind": "lead",
+        "level_db": -21
+      }
+    ],
+    "bpm": 100,
+    "seed": 8
+  },
+  "max_turns": 25,
+  "max_budget_usd": 1.0
+}

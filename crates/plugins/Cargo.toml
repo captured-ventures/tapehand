@@ -1,0 +1,11 @@
+[package]
+name = "tapehand-plugins"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Finds installed audio plugins and runs them in a helper process (tapeh-plugin-host)."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
