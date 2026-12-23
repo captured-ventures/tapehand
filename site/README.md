@@ -17,7 +17,8 @@ sh site/check.sh http://localhost:8787     # in another terminal
 Nothing is published by merging. The first time:
 
 1. The repository is public and has a release. Without them the install lines can't work.
-2. The domain `tapehand.sh` is in the Cloudflare account, with Cloudflare's name servers.
+2. The domain `tapehand.sh` is in the Cloudflare account, with Cloudflare's name servers, and *Always Use HTTPS* is on, under *SSL/TLS*,
+   *Edge Certificates*.
 3. In that account, make an account API token with two policies: *Workers Scripts: Edit* for the entire account, because Workers belong to
    the account and not to a domain, and *Workers Routes: Edit* for the domain `tapehand.sh`. In this repository's settings, under
    *Secrets and variables*, *Actions*, store it as `CLOUDFLARE_API_TOKEN`, and the account's id as `CLOUDFLARE_ACCOUNT_ID`.
