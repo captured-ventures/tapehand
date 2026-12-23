@@ -267,6 +267,34 @@ fn a_request_auto_left_is_answered_later() {
     assert!(r["approvals"].as_array().unwrap().is_empty() && r["pending"].as_array().unwrap().is_empty(), "{r}");
 }
 
+/// Nobody to ask, but nothing to decide either: a held undo can't run any more.
+#[test]
+fn a_held_undo_leaves_the_list_without_a_terminal() {
+    let s = Scratch::new("undo");
+    let project = podcast(&s);
+    let dir = project.parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(dir.join(".tapeh")).unwrap();
+    let item = |id: &str, op: &str, args: Value, kind: &str| serde_json::json!({ "id": id, "project": "show.tapeh.json", "op": op, "args": args, "kind": kind, "reason": "held earlier" });
+    let list = serde_json::json!({ "version": 1, "last": 2, "items": [
+        item("p1", "undo", serde_json::json!({}), "long_cut"),
+        item("p2", "render", serde_json::json!({ "output": "renders/final.wav" }), "full_render"),
+    ] });
+    std::fs::write(dir.join(".tapeh/pending.json"), list.to_string()).unwrap();
+    let before = std::fs::read(&project).unwrap();
+    let (_, r, stderr) = auto(&project, "lazy", &[]);
+    let decisions: Vec<(&str, &str)> = r["approvals"].as_array().unwrap().iter().map(|a| (a["id"].as_str().unwrap(), a["decision"].as_str().unwrap())).collect();
+    assert_eq!(decisions, [("p1", "dropped"), ("p2", "left_pending")], "{r}\n{stderr}");
+    let ids = |v: &[Value]| v.iter().map(|i| i["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(ids(r["pending"].as_array().unwrap()), ["p2"], "{r}");
+    assert_eq!(ids(&requests(&project)), ["p2"]);
+    assert_eq!(std::fs::read(&project).unwrap(), before, "nothing was undone");
+    // Gone from the list, it can still be found in the log.
+    assert!(log_lines(&project).iter().any(|l| l["event"]["type"] == "approval" && l["event"]["item"]["id"] == "p1" && l["event"]["item"]["decision"] == "dropped"));
+    // The next run has only the other one left.
+    let (_, r, _) = auto(&project, "lazy", &[]);
+    assert_eq!(ids(r["approvals"].as_array().unwrap()), ["p2"], "{r}");
+}
+
 #[test]
 fn yes_turns_the_gate_off() {
     let s = Scratch::new("yes");

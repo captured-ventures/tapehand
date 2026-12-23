@@ -468,7 +468,7 @@ For `video-mix`, set the length before the run (`tapeh master --length`); otherw
 Then it lists the calls the gate queued. On a terminal it asks y/n for each and runs the approved
 ones through the same op code as the CLI, then verifies again; without a terminal (scripts, CI)
 they stay as [requests](#mcp-server) and are listed with the `tapeh approve` command that runs each; it can be pasted into
-PowerShell, cmd and Bash. `--yes`
+PowerShell, cmd and Bash. A held `undo` is dropped either way. `--yes`
 turns the gate off. Exit code 0 when every check passes, 5 when one fails. `--json` prints the
 report (checks with their measurements, Claude's result with turns and cost, approvals, pending
 calls). Other flags: `--model`, `--max-cut-seconds`, `--max-cut-total-seconds`, `--claude-bin`

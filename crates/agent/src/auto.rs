@@ -46,7 +46,7 @@ pub enum Approvals {
     /// Answers given up front, one per item in order (`true` = approve); items past the end are
     /// left pending. For tests and scripts.
     Answers(Vec<bool>),
-    /// Nobody to ask: leave everything pending and list it.
+    /// Nobody to ask: leave everything pending and list it (but a held undo is dropped, as always).
     Leave,
 }
 
@@ -430,7 +430,9 @@ pub fn run(opts: &AutoOptions) -> Result<Value, OpError> {
             d["decision"] = "dropped".into();
             d["note"] = format!("not run: {UNDO_DROPPED}").into();
             say(&format!("  {} {desc}: dropped ({UNDO_DROPPED})", item.id));
-            if !matches!(opts.approvals, Approvals::Leave) { handled.push(item.id.clone()); }
+            // Also with nobody to ask: there is nothing to decide, it can never run.
+            handled.push(item.id.clone());
+            log.write("tapeh", json!({ "type": "approval", "item": d }));
             decisions.push(d);
             continue;
         }
