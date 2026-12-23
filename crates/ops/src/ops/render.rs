@@ -13,7 +13,7 @@ pub struct Render;
 #[serde(deny_unknown_fields)]
 pub struct Args {
     /// Output WAV path, relative to the project directory (or absolute). Replaced if it exists, but
-    /// never the project file, audio or a plugin preset the project uses, or anything in .tapeh/;
+    /// never this or another project file, audio or a plugin preset the project uses, or anything in .tapeh/;
     /// missing folders inside the project directory are created.
     pub output: String,
     /// f32 (default), pcm24 or pcm16 (rounded, no dither).
@@ -48,7 +48,7 @@ impl Op for Render {
         automation, master gain/limiter, latency compensated. Returns frames, the file's SHA-256, peak dBFS per channel, per-track lengths, the applied cuts and notes. \
         output is relative to the project directory; format f32|pcm24|pcm16; bus=<id> renders a bus instead of the main mix; range={start, end} (output time) writes only that part (a preview). \
         With master.loudness set the render is loudness-normalized in two passes (measure, static master gain, true-peak limiter at the ceiling, re-measure; \
-        a third pass corrects when the limiter moved it): the report's loudness gives measured, gain, achieved LUFS and true-peak and pass/fail (±0.5 LU, true-peak ≤ ceiling). Overwrites output, but refuses one that is the project file, audio or a preset the project uses, or in .tapeh/; missing folders inside the project directory are created.";
+        a third pass corrects when the limiter moved it): the report's loudness gives measured, gain, achieved LUFS and true-peak and pass/fail (±0.5 LU, true-peak ≤ ceiling). Overwrites output, but refuses one that is this or another project file, audio or a preset the project uses, or in .tapeh/; missing folders inside the project directory are created.";
     const KIND: Kind = Kind::Destructive;
     const CHANGES_PROJECT: bool = false;
     const RECORDS_HISTORY: bool = false;

@@ -214,12 +214,14 @@ fn tools_list_and_calls() {
     assert!(r["isError"] == true && r.to_string().contains("outside the project directory"), "{r}");
     // An output may not overwrite the project file or a track's audio.
     let tone = std::fs::read(s.proj().join("audio/tone.wav")).unwrap();
-    for (out, what) in [("audio/tone.wav", "audio file of track"), ("demo.tapeh.json", "the project file"), (".tapeh/x.wav", ".tapeh")] {
+    std::fs::write(s.proj().join("other.tapeh.json"), "{}").unwrap();
+    for (out, what) in [("audio/tone.wav", "audio file of track"), ("other.tapeh.json", "another project"), ("demo.tapeh.json", "the project file"), (".tapeh/x.wav", ".tapeh")] {
         let r = srv.call("render", json!({"output": out, "range": null}));
         assert_eq!(r["structuredContent"]["error"]["code"], 2, "{r}");
         assert!(r["structuredContent"]["error"]["message"].as_str().unwrap().contains(what), "{r}");
     }
     assert_eq!(std::fs::read(s.proj().join("audio/tone.wav")).unwrap(), tone);
+    assert_eq!(std::fs::read(s.proj().join("other.tapeh.json")).unwrap(), b"{}");
 
     // No gate without --auto-mode: a full render runs.
     let r = srv.call("render", json!({"output": "mix.wav"}));

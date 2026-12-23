@@ -277,8 +277,9 @@ fn render_does_not_replace_what_the_project_needs() {
     let s = Scratch::new("outputs");
     s.wav("host.wav", 1, SampleFormat::F32, &sine(220.0, -12.0, FRAMES));
     s.project(r#"{"id": "host", "file": "audio/host.wav"}"#);
+    std::fs::copy(s.proj().join("demo.tapeh.json"), s.proj().join("other.tapeh.json")).unwrap();
     let here = |args: &[&str]| Command::new(TAPEH).args(args).arg("--json").current_dir(s.proj()).output().unwrap();
-    let files = || ["audio/host.wav", "demo.tapeh.json"].map(|f| std::fs::read(s.proj().join(f)).unwrap());
+    let files = || ["audio/host.wav", "demo.tapeh.json", "other.tapeh.json"].map(|f| std::fs::read(s.proj().join(f)).unwrap());
     let before = files();
     let (host, project) = ("is the audio file of track \"host\"; write the output to another file", "is the project file; write the output to another file");
     let mut cases = vec![
@@ -288,6 +289,7 @@ fn render_does_not_replace_what_the_project_needs() {
         (vec!["op", "render", "demo.tapeh.json", "--args", r#"{"output":"audio/host.wav"}"#], host),
         (vec!["render", "demo.tapeh.json", "-o", "audio/host.wav", "--dry-run"], host),
         (vec!["render", "demo.tapeh.json", "-o", ".tapeh/x.wav"], "is in .tapeh"),
+        (vec!["render", "demo.tapeh.json", "-o", "other.tapeh.json"], "is another project"),
     ];
     if cfg!(windows) { cases.push((vec!["render", "demo.tapeh.json", "-o", "./audio/../AUDIO/HOST.WAV", "--range", "0,1000"], host)); }
     for (args, what) in &cases {
