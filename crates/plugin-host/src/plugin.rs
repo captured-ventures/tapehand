@@ -7,7 +7,7 @@
 //! ([LEAD_IN_S]), values or not. Some fade in when they are started, or glide from their defaults
 //! to the values, which in a DAW is over before anyone presses play.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tapehand_plugins::proto::{self, ClassInfo, Format, Loaded, Param};
@@ -120,26 +120,61 @@ impl Ports {
 pub struct Plugin {
     face: Box<dyn Face>,
     audio: Audio,
+    /// Pre-allocated right channel scratch buffer for mono-input plugins (zero per-block allocs).
+    scratch_r: Vec<f32>,
     max_block: usize,
     running: bool,
     time: i64,
 }
 
-/// The plugins in a file.
-pub fn scan(file: &Path) -> Result<Vec<ClassInfo>, String> {
+enum ScannedInner {
+    Vst3(crate::vst::Module),
+    Clap(crate::clap::Factory),
+}
+
+/// A plugin file's loaded library kept from `Scan`, ready to be reused by `Load` for the same file.
+pub struct Scanned {
+    file: PathBuf,
+    inner: ScannedInner,
+}
+
+impl Scanned {
+    pub fn matches(&self, file: &Path) -> bool { self.file == file }
+}
+
+/// The plugins in a file, keeping the loaded factory for a follow-up `Load` on the same file.
+pub fn scan_keep(file: &Path) -> Result<(Vec<ClassInfo>, Scanned), String> {
     match format(file)? {
-        Format::Vst3 => crate::vst::scan(file),
-        Format::Clap => crate::clap::scan(file),
+        Format::Vst3 => {
+            let (classes, m) = crate::vst::scan_keep(file)?;
+            Ok((classes, Scanned { file: file.to_path_buf(), inner: ScannedInner::Vst3(m) }))
+        }
+        Format::Clap => {
+            let (classes, f) = crate::clap::scan_keep(file)?;
+            Ok((classes, Scanned { file: file.to_path_buf(), inner: ScannedInner::Clap(f) }))
+        }
     }
 }
 
 fn format(file: &Path) -> Result<Format, String> { Format::of(file).ok_or_else(|| "it is neither a .vst3 nor a .clap".into()) }
 
 impl Plugin {
-    pub fn load(s: &Setup, params: &[(u32, f64)]) -> Result<(Plugin, Loaded), String> {
+    pub fn load_with(s: &Setup, params: &[(u32, f64)], scanned: Option<Scanned>) -> Result<(Plugin, Loaded), String> {
         let Opened { face, class, ins, outs, mut notes } = match format(s.file)? {
-            Format::Vst3 => crate::vst::open(s)?,
-            Format::Clap => crate::clap::open(s)?,
+            Format::Vst3 => {
+                let m = match scanned.filter(|sc| sc.matches(s.file)).map(|sc| sc.inner) {
+                    Some(ScannedInner::Vst3(m)) => Some(m),
+                    _ => None,
+                };
+                crate::vst::open_with(s, m)?
+            }
+            Format::Clap => {
+                let f = match scanned.filter(|sc| sc.matches(s.file)).map(|sc| sc.inner) {
+                    Some(ScannedInner::Clap(f)) => Some(f),
+                    _ => None,
+                };
+                crate::clap::open_with(s, f)?
+            }
         };
         match (ins[0], outs[0]) {
             (1, 1) => notes.push("it is mono: it hears left and right summed, and its sound is the same on both sides".into()),
@@ -148,7 +183,8 @@ impl Plugin {
             _ => {}
         }
         let max_block = s.max_block.max(1) as usize;
-        let mut p = Plugin { face, audio: Audio { inputs: Ports::new(&ins, max_block), outputs: Ports::new(&outs, max_block) }, max_block, running: false, time: 0 };
+        let scratch_r = if ins[0] == 1 { vec![0.0; max_block] } else { Vec::new() };
+        let mut p = Plugin { face, audio: Audio { inputs: Ports::new(&ins, max_block), outputs: Ports::new(&outs, max_block) }, scratch_r, max_block, running: false, time: 0 };
         p.known(params)?;
         p.face.announce(params);
         p.start()?;
@@ -166,6 +202,20 @@ impl Plugin {
             if !p.face.wants_restart() { break; }
         }
         Ok((p, Loaded { class, latency, tail, notes }))
+    }
+
+    /// Restart the plugin so any latency change from `set` settles, and return the new latency.
+    pub fn recheck_latency(&mut self) -> Result<u32, String> {
+        let mut latency = 0;
+        for _ in 0..RESTARTS {
+            self.stop();
+            self.face.wants_restart();
+            self.start()?;
+            latency = self.face.latency();
+            self.flush(&[])?;
+            if !self.face.wants_restart() { break; }
+        }
+        Ok(latency)
     }
 
     fn start(&mut self) -> Result<(), String> {
@@ -189,14 +239,14 @@ impl Plugin {
         self.face.block(&mut self.audio, self.max_block, params, 0).map_err(|e| format!("it failed to process a block of silence{e}"))
     }
 
-    /// A block: the [proto] payload in, the same out.
-    pub fn process(&mut self, payload: &[u8], answer: &mut Vec<u8>) -> Result<(), String> {
+    /// A block: the [proto] payload in, output slices borrowed directly from the plugin buffers.
+    pub fn process(&mut self, payload: &[u8]) -> Result<(&[f32], &[f32]), String> {
         let n = proto::frames(payload).filter(|n| (1..=self.max_block).contains(n)).ok_or("tapeh sent a block of a wrong size")?;
         match self.audio.inputs.channels[0].as_mut_slice() {
             [one] => {
-                let mut r = vec![0.0; n];
-                proto::get_audio(payload, &mut one[..n], &mut r);
-                for (l, r) in one.iter_mut().zip(r) { *l = 0.5 * (*l + r); }
+                let r = &mut self.scratch_r[..n];
+                proto::get_audio(payload, &mut one[..n], r);
+                for (l, &r) in one[..n].iter_mut().zip(r.iter()) { *l = 0.5 * (*l + r); }
             }
             [l, r, ..] => { proto::get_audio(payload, &mut l[..n], &mut r[..n]); }
             [] => {}
@@ -207,9 +257,10 @@ impl Plugin {
         self.time += n as i64;
         let out = &self.audio.outputs.channels[0];
         let (l, r) = (&out[0][..n], &out[out.len().min(2) - 1][..n]);
-        if l.iter().chain(r).any(|v| !v.is_finite()) { return Err("it put out samples that are not numbers".into()); }
-        proto::put_audio(l, r, answer);
-        Ok(())
+        if l.iter().any(|v| !v.is_finite()) || (out.len() > 1 && r.iter().any(|v| !v.is_finite())) {
+            return Err("it put out samples that are not numbers".into());
+        }
+        Ok((l, r))
     }
 
     /// Refuse ids the plugin doesn't have, which it would ignore, and values it doesn't.
@@ -223,9 +274,15 @@ impl Plugin {
         Ok(())
     }
 
-    fn describe(&self, p: &Info) -> Param {
+    fn describe(&self, p: &Info, include_text: bool, include_scale: bool) -> Param {
         let value = self.face.value(p.id).unwrap_or(p.default);
-        let points = if (1..=24).contains(&p.steps) { p.steps } else { 4 };
+        let text = if include_text { self.face.text(p.id, value) } else { String::new() };
+        let scale = if include_scale {
+            let points = if (1..=24).contains(&p.steps) { p.steps } else { 4 };
+            (0..=points).map(|i| self.face.text(p.id, p.at(i as f64 / points as f64))).collect()
+        } else {
+            Vec::new()
+        };
         Param {
             id: p.id,
             title: p.title.clone(),
@@ -234,16 +291,30 @@ impl Plugin {
             max: p.max,
             whole: p.whole,
             value,
-            text: self.face.text(p.id, value),
-            scale: (0..=points).map(|i| self.face.text(p.id, p.at(i as f64 / points as f64))).collect(),
+            text,
+            scale,
             steps: p.steps,
         }
     }
 
     /// The parameters a user would set.
     pub fn params(&self) -> Vec<Param> {
+        self.params_of(&[], true, true)
+    }
+
+    /// Selected parameters (or every shown parameter when `ids` is empty), with optional text and scale.
+    pub fn params_of(&self, ids: &[u32], include_scale: bool, include_text: bool) -> Vec<Param> {
         self.face.sync();
-        self.face.infos().iter().filter(|p| p.shown).map(|p| self.describe(p)).collect()
+        let infos = self.face.infos();
+        if ids.is_empty() {
+            return infos.iter().filter(|p| p.shown).map(|p| self.describe(p, include_text, include_scale)).collect();
+        }
+        if ids.len() > 8 {
+            let by_id: std::collections::HashMap<u32, &Info> = infos.iter().map(|p| (p.id, p)).collect();
+            ids.iter().filter_map(|id| by_id.get(id).map(|p| self.describe(p, include_text, include_scale))).collect()
+        } else {
+            ids.iter().filter_map(|id| infos.iter().find(|p| p.id == *id).map(|p| self.describe(p, include_text, include_scale))).collect()
+        }
     }
 
     /// Set values, and describe those parameters.
@@ -253,7 +324,7 @@ impl Plugin {
         self.flush(params)?;
         self.face.settle(SETTLE);
         let infos = self.face.infos();
-        Ok(params.iter().filter_map(|(id, _)| infos.iter().find(|p| p.id == *id)).map(|p| self.describe(p)).collect())
+        Ok(params.iter().filter_map(|(id, _)| infos.iter().find(|p| p.id == *id)).map(|p| self.describe(p, true, true)).collect())
     }
 
     /// The value a text means to a parameter: what the plugin makes of it if that reads so, or

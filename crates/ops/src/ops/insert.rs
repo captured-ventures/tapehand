@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::builtins::{check_value, find_param, insert_params};
 use crate::address::Chain;
-use crate::plugins::{allowed, check_on_a_bus, open, open_insert, reading, Open, ParamValue, PluginKind, SetParam};
+use crate::plugins::{allowed, open, open_insert, reading, Open, ParamValue, PluginKind, SetParam};
 use crate::{Ctx, Done, Kind, Op, OpError};
 
 pub struct InsertOp;
@@ -150,12 +150,17 @@ fn plugin_notes(o: &mut Open, on_return: bool) -> Result<Vec<String>, OpError> {
     let says = o.found.class.categories.to_lowercase();
     if says.contains("instrument") && !says.contains("audio-effect") { notes.push(format!("{} says it is an instrument ({}): it may ignore the sound it gets", o.name(), o.found.class.categories)); }
     if on_return {
-        let all = o.params()?;
+        let all = o.params_brief()?;
         let has = |p: &Param, words: &[&str]| p.title.split(|c: char| !c.is_alphanumeric()).any(|w| words.contains(&w.to_lowercase().as_str()));
         // a dry level of its own, all the way down
         let off = all.iter().any(|p| has(p, &["dry"]) && !has(p, &["wet", "mix"]) && p.value == p.min);
-        let mix: Vec<String> = all.iter().filter(|p| has(p, &["mix", "dry", "wet", "drywet"])).take(6).map(|p| format!("{:?} is {:?}", p.title, reading(p))).collect();
         if !off {
+            let mix_ids: Vec<u32> = all.iter().filter(|p| has(p, &["mix", "dry", "wet", "drywet"])).take(6).map(|p| p.id).collect();
+            let mix: Vec<String> = if mix_ids.is_empty() {
+                Vec::new()
+            } else {
+                o.params_of(mix_ids, false, true)?.iter().map(|p| format!("{:?} is {:?}", p.title, reading(p))).collect()
+            };
             notes.push(format!("on a return bus a plugin should give only the effect, not the dry sound: {}",
                 if mix.is_empty() { "check that it does".into() } else { format!("set it so ({})", mix.join(", ")) }));
         }
@@ -186,6 +191,7 @@ impl Op for InsertOp {
     fn run(ctx: &Ctx, p: &Project, a: Args) -> Result<Done<Report>, OpError> {
         let mut next = p.clone();
         let (mut set, mut notes) = (Vec::new(), Vec::new());
+        let mut opened: Option<(Open, bool)> = None;
         let (action, track, bus, id) = match a {
             Args::Add { track, bus, kind, plugin, preset, id, params, index, bypass } => {
                 let kind = match kind {
@@ -210,7 +216,9 @@ impl Op for InsertOp {
                     let mut o = open(allowed(&ctx.plugins)?, &ctx.dir, Wanted::Named { format: Some(format.into()), name }, preset.as_deref(), &BTreeMap::new())?;
                     (set, notes) = o.set(&params)?;
                     notes.extend(plugin_notes(&mut o, on_return)?);
-                    (Some(o.reference()), set.iter().map(|s| (s.id.to_string(), s.stored)).collect())
+                    let r = o.reference();
+                    opened = Some((o, !set.is_empty()));
+                    (Some(r), set.iter().map(|s| (s.id.to_string(), s.stored)).collect())
                 } else {
                     if plugin.is_some() || preset.is_some() { return Err(OpError::Usage(format!("plugin and preset are for kinds vst3 and clap, not {}", kind.as_str()))); }
                     let mut params = check_params(kind, params)?;
@@ -251,8 +259,10 @@ impl Op for InsertOp {
                 let ins = &mut on.inserts_mut(&mut next)[j];
                 let one = BTreeMap::from([(param, value)]);
                 if ins.kind.is_plugin() {
-                    (set, notes) = open_insert(ctx, ins)?.set(&one)?;
+                    let mut o = open_insert(ctx, ins)?;
+                    (set, notes) = o.set(&one)?;
                     ins.params.extend(set.iter().map(|s| (s.id.to_string(), s.stored)));
+                    opened = Some((o, true));
                 } else {
                     ins.params.extend(check_params(ins.kind, one)?);
                 }
@@ -266,7 +276,9 @@ impl Op for InsertOp {
             }
         };
         let insert = Chain::find(&next, track.as_deref(), bus.as_deref())?.inserts(&next).iter().find(|x| x.id == id).cloned();
-        if let Some(ins) = insert.as_ref().filter(|i| i.kind.is_plugin() && bus.is_some() && matches!(action, "add" | "set_param")) { check_on_a_bus(ctx, ins)?; }
+        if bus.is_some() {
+            if let Some((mut o, changed)) = opened { o.check_on_a_bus(changed)?; }
+        }
         let params = insert.as_ref().map(|i| crate::builtins::param_info(insert_params(i.kind))).unwrap_or_default();
         Ok(Done::write(next, Report { action, track, bus, id, insert, params, set, notes }))
     }

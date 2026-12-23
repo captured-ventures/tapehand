@@ -44,6 +44,7 @@ pub struct Host {
     audio: AtomicBool,
     callback: AtomicBool,
     restart: AtomicBool,
+    params_dirty: AtomicBool,
     plugin: AtomicPtr<clap_plugin>,
     timers: Mutex<Timers>,
     /// What the plugin said of the preset it could not load.
@@ -79,6 +80,7 @@ impl Host {
             audio: AtomicBool::new(false),
             callback: AtomicBool::new(false),
             restart: AtomicBool::new(false),
+            params_dirty: AtomicBool::new(false),
             plugin: AtomicPtr::new(ptr::null_mut()),
             timers: Mutex::default(),
             preset_error: Mutex::default(),
@@ -88,20 +90,21 @@ impl Host {
     }
 
     /// The plugin made with this host.
-    pub fn made(&self, plugin: *const clap_plugin) { self.plugin.store(plugin.cast_mut(), Ordering::SeqCst); }
+    pub fn made(&self, plugin: *const clap_plugin) { self.plugin.store(plugin.cast_mut(), Ordering::Release); }
 
     /// Run a call that belongs to the audio thread.
     pub fn as_audio<T>(&self, f: impl FnOnce() -> T) -> T {
-        self.audio.store(true, Ordering::SeqCst);
+        // Only the main thread writes `audio`, and `is_main`/`is_audio` only act on it on the main thread.
+        self.audio.store(true, Ordering::Relaxed);
         let r = f();
-        self.audio.store(false, Ordering::SeqCst);
+        self.audio.store(false, Ordering::Relaxed);
         r
     }
 
     /// Give the plugin the turn on the main thread it asked for.
     pub fn callbacks(&self) {
-        if !self.callback.swap(false, Ordering::SeqCst) { return; }
-        let p = self.plugin.load(Ordering::SeqCst);
+        if !self.callback.load(Ordering::Relaxed) || !self.callback.swap(false, Ordering::AcqRel) { return; }
+        let p = self.plugin.load(Ordering::Acquire);
         // SAFETY: the plugin is alive as long as the main loop runs; this is its main thread.
         unsafe { if let Some(f) = p.as_ref().and_then(|p| p.on_main_thread) { f(p); } }
     }
@@ -111,7 +114,7 @@ impl Host {
         let now = Instant::now();
         let due: Vec<clap_id> = lock(&self.timers).all.iter_mut().filter(|t| t.next <= now).map(|t| { t.next = now + t.every; t.id }).collect();
         if due.is_empty() { return; }
-        let p = self.plugin.load(Ordering::SeqCst);
+        let p = self.plugin.load(Ordering::Acquire);
         // SAFETY: as in `callbacks`; the extension is a struct of this type, or null.
         unsafe {
             let ext = p.as_ref().and_then(|p| p.get_extension).map_or(ptr::null(), |get| get(p, CLAP_EXT_TIMER_SUPPORT.as_ptr())) as *const clap_plugin_timer_support;
@@ -124,15 +127,18 @@ impl Host {
     }
 
     /// Did it ask to be started again? Forgets it.
-    pub fn wants_restart(&self) -> bool { self.restart.swap(false, Ordering::SeqCst) }
+    pub fn wants_restart(&self) -> bool { self.restart.load(Ordering::Relaxed) && self.restart.swap(false, Ordering::AcqRel) }
+
+    /// Did it ask for its parameter list to be rescanned? Forgets it.
+    pub fn take_params_dirty(&self) -> bool { self.params_dirty.load(Ordering::Relaxed) && self.params_dirty.swap(false, Ordering::AcqRel) }
 }
 
 /// SAFETY of all below: the plugin calls them with the host it was given.
 unsafe fn me<'a>(host: *const clap_host) -> &'a Host { unsafe { &*((*host).host_data as *const Host) } }
 
 unsafe extern "C" fn nothing(_: *const clap_host) {}
-unsafe extern "C" fn request_restart(h: *const clap_host) { unsafe { me(h) }.restart.store(true, Ordering::SeqCst); }
-unsafe extern "C" fn request_callback(h: *const clap_host) { unsafe { me(h) }.callback.store(true, Ordering::SeqCst); }
+unsafe extern "C" fn request_restart(h: *const clap_host) { unsafe { me(h) }.restart.store(true, Ordering::Release); }
+unsafe extern "C" fn request_callback(h: *const clap_host) { unsafe { me(h) }.callback.store(true, Ordering::Release); }
 
 /// An extension's functions, handed out as the plugin wants them.
 struct Shared<T>(T);
@@ -177,16 +183,15 @@ unsafe extern "C" fn log(_: *const clap_host, severity: clap_log_severity, msg: 
 
 unsafe extern "C" fn is_main(h: *const clap_host) -> bool {
     let h = unsafe { me(h) };
-    std::thread::current().id() == h.main && !h.audio.load(Ordering::SeqCst)
+    std::thread::current().id() == h.main && !h.audio.load(Ordering::Relaxed)
 }
 unsafe extern "C" fn is_audio(h: *const clap_host) -> bool {
     let h = unsafe { me(h) };
-    std::thread::current().id() == h.main && h.audio.load(Ordering::SeqCst)
+    std::thread::current().id() == h.main && h.audio.load(Ordering::Relaxed)
 }
 
-// Parameters are read afresh whenever they are asked for.
-unsafe extern "C" fn rescan_params(_: *const clap_host, _: clap_param_rescan_flags) {}
-unsafe extern "C" fn clear_param(_: *const clap_host, _: clap_id, _: clap_param_clear_flags) {}
+unsafe extern "C" fn rescan_params(h: *const clap_host, _: clap_param_rescan_flags) { unsafe { me(h) }.params_dirty.store(true, Ordering::Release); }
+unsafe extern "C" fn clear_param(h: *const clap_host, _: clap_id, _: clap_param_clear_flags) { unsafe { me(h) }.params_dirty.store(true, Ordering::Release); }
 // The ports are asked for once, before the first start.
 unsafe extern "C" fn no_rescan(_: *const clap_host, _: u32) -> bool { false }
 unsafe extern "C" fn rescan_ports(_: *const clap_host, _: u32) {}

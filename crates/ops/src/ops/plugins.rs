@@ -124,7 +124,9 @@ impl Op for Plugins {
         let has = |s: &str| s.to_lowercase().contains(&want);
         if let Some(name) = a.plugin.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
             let mut o = open(here, &ctx.dir, Wanted::Named { format: a.kind.map(Into::into), name }, None, &Default::default())?;
-            let (params, omitted) = cut(o.params()?.iter().filter(|p| has(&p.title)).map(doc).collect(), a.limit);
+            let matching: Vec<u32> = o.params_brief()?.into_iter().filter(|p| has(&p.title)).map(|p| p.id).collect();
+            let (ids, omitted) = cut(matching, a.limit);
+            let params: Vec<ParamDoc> = if ids.is_empty() { Vec::new() } else { o.params_of(ids, true, true)?.iter().map(doc).collect() };
             let plugin = Detail { listed: listed(&o.found), version: o.found.class.version.clone(), file: o.found.file.display().to_string(), latency: o.loaded.latency, notes: o.loaded.notes.clone() };
             return Ok(Done::read(Report { folders: Vec::new(), plugins: None, unreadable: Vec::new(), plugin: Some(plugin), params: Some(params), omitted }));
         }

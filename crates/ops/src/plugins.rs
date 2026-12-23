@@ -110,8 +110,11 @@ pub(crate) struct Open {
 pub(crate) fn open(plugins: &Plugins, dir: &Path, wanted: Wanted, preset: Option<&str>, params: &BTreeMap<String, f64>) -> Result<Open, OpError> {
     let preset = preset.map(|f| resolve(dir, f));
     if let Some(p) = preset.as_ref().filter(|p| !p.is_file()) { return Err(OpError::Io(format!("preset: there is no file {}", p.display()))); }
-    let found = plugins.find(wanted)?;
-    let mut host = Host::start(&plugins.host_exe()?, &found.class.name)?;
+    let (found, kept) = plugins.find_and_host(wanted)?;
+    let mut host = match kept {
+        Some(mut h) => { h.set_name(&found.class.name); h }
+        None => Host::start(&plugins.host_exe()?, &found.class.name)?,
+    };
     let loaded = host.load(&Request::Load {
         file: found.file.clone(),
         class: found.class.id.clone(),
@@ -142,14 +145,38 @@ pub struct SetParam {
     /// What the project keeps: the position for VST3, the value itself for CLAP.
     #[serde(skip)]
     pub stored: f64,
+    /// The position of the knob before setting it, 0..=1.
+    #[serde(skip)]
+    pub before: f64,
 }
 
 impl Open {
-    pub fn params(&mut self) -> Result<Vec<Param>, OpError> {
-        match self.host.ask(&Request::Params)? {
+    /// Shown parameter metadata and values without formatted texts or scales.
+    pub fn params_brief(&mut self) -> Result<Vec<Param>, OpError> {
+        self.params_of(Vec::new(), false, false)
+    }
+
+    /// Selected parameters (or all shown when `ids` is empty), with optional scale and text.
+    pub fn params_of(&mut self, ids: Vec<u32>, scale: bool, text: bool) -> Result<Vec<Param>, OpError> {
+        match self.host.ask(&Request::ParamsOf { ids, scale, text })? {
             Reply::Params { params } => Ok(params),
             r => Err(OpError::Invalid(format!("the plugin {}: an unexpected answer ({r:?})", self.name()))),
         }
+    }
+
+    /// Restart the loaded plugin to settle latency after `set`, and return its latency in samples.
+    pub fn recheck_latency(&mut self) -> Result<u32, OpError> {
+        match self.host.ask(&Request::Latency)? {
+            Reply::Latency { latency } => Ok(latency),
+            r => Err(OpError::Invalid(format!("the plugin {}: an unexpected answer ({r:?})", self.name()))),
+        }
+    }
+
+    /// Refuse a plugin that adds latency when placed on a bus, reusing this loaded helper.
+    pub fn check_on_a_bus(&mut self, params_changed: bool) -> Result<(), OpError> {
+        let latency = if params_changed { self.recheck_latency()? } else { self.loaded.latency };
+        if latency > 0 { return Err(OpError::Invalid(late_on_a_bus(self.name(), latency))); }
+        Ok(())
     }
 
     pub fn name(&self) -> &str { &self.found.class.name }
@@ -161,39 +188,59 @@ impl Open {
         PluginRef { id: c.id.clone(), name: c.name.clone(), vendor: c.vendor.clone(), version: c.version.clone(), file: file.map(|f| f.to_string_lossy().into_owned()).unwrap_or_default() }
     }
 
+    /// Fetch scale for one parameter only when formatting a usage error.
+    fn reads_of(&mut self, p: &Param) -> String {
+        self.params_of(vec![p.id], true, false).ok().and_then(|mut v| v.pop()).map(|full| reads(&full)).unwrap_or_else(|| reads(p))
+    }
+
     /// Set parameters by number or title. The values, how they read, and what the user should
     /// look at.
     pub fn set(&mut self, values: &BTreeMap<String, ParamValue>) -> Result<(Vec<SetParam>, Vec<String>), OpError> {
         if values.is_empty() { return Ok((Vec::new(), Vec::new())); }
-        let all = self.params()?;
-        let mut set: Vec<(u32, f64)> = Vec::new();
+        let all = self.params_brief()?;
+        let mut set: Vec<(u32, f64, f64)> = Vec::new();
         let mut asked: Vec<(u32, &str)> = Vec::new();
         for (key, v) in values {
-            let p = find(&all, key, self.name())?;
-            if set.iter().any(|(id, _)| *id == p.id) { return Err(OpError::Usage(format!("{:?} is set twice (by number and by title)", p.title))); }
+            let p = match find_brief(&all, key, self.name()) {
+                Ok(p) => p,
+                Err(FindErr::Usage(e)) => return Err(e),
+                Err(FindErr::Ambiguous(total, ids)) => {
+                    let detailed = self.params_of(ids, false, true)?;
+                    let list: Vec<String> = detailed.iter().map(|p| format!("{} (reads {:?})", p.id, reading(p))).collect();
+                    return Err(OpError::Usage(format!("{} has {total} parameters called {:?}: use the number, one of {}", self.name(), key.trim(), list.join(", "))));
+                }
+            };
+            if set.iter().any(|(id, _, _)| *id == p.id) { return Err(OpError::Usage(format!("{:?} is set twice (by number and by title)", p.title))); }
             let at = match v {
                 ParamValue::Number(x) if (0.0..=1.0).contains(x) => p.value_at(*x),
-                ParamValue::Number(x) => return Err(OpError::Usage(format!(
-                    "{:?}: {x} is outside 0..=1. A number is the position of the knob; give the value itself as a quoted text, as the plugin writes it ({})", p.title, reads(p)))),
+                ParamValue::Number(x) => {
+                    let r = self.reads_of(p);
+                    return Err(OpError::Usage(format!(
+                        "{:?}: {x} is outside 0..=1. A number is the position of the knob; give the value itself as a quoted text, as the plugin writes it ({r})", p.title)));
+                }
                 ParamValue::Text(t) => match self.host.ask(&Request::Parse { param: p.id, text: t.trim().into() })? {
                     Reply::Parsed { value: Some(x) } => { asked.push((p.id, t)); x }
-                    _ => return Err(OpError::Usage(format!("{:?}: the plugin can't be set to {t:?}. Write a value as it does ({}), or give the knob's position, 0..=1", p.title, reads(p)))),
+                    _ => {
+                        let r = self.reads_of(p);
+                        return Err(OpError::Usage(format!("{:?}: the plugin can't be set to {t:?}. Write a value as it does ({r}), or give the knob's position, 0..=1", p.title)));
+                    }
                 },
             };
-            set.push((p.id, at));
+            set.push((p.id, at, p.position(p.value)));
         }
-        let now = match self.host.ask(&Request::Set { params: set.clone() })? {
+        let req_params: Vec<(u32, f64)> = set.iter().map(|&(id, at, _)| (id, at)).collect();
+        let now = match self.host.ask(&Request::Set { params: req_params })? {
             Reply::Params { params } => params,
             r => return Err(OpError::Invalid(format!("the plugin {}: an unexpected answer ({r:?})", self.name()))),
         };
         let mut notes = Vec::new();
-        let done = set.iter().filter_map(|(id, at)| {
-            let p = now.iter().find(|p| p.id == *id)?;
+        let done = set.iter().filter_map(|&(id, at, before)| {
+            let p = now.iter().find(|p| p.id == id)?;
             // text goes through the plugin's own parser, and some are careless
-            if let Some((_, t)) = asked.iter().find(|(i, _)| i == id) {
+            if let Some((_, t)) = asked.iter().find(|(i, _)| *i == id) {
                 if differs(t, &p.text) { notes.push(format!("{:?}: asked for {t:?}, reads {:?} now", p.title, reading(p))); }
             }
-            Some(SetParam { id: *id, title: p.title.clone(), value: p.position(*at), text: reading(p), stored: *at })
+            Some(SetParam { id, title: p.title.clone(), value: p.position(at), text: reading(p), stored: at, before })
         }).collect();
         Ok((done, notes))
     }
@@ -210,8 +257,13 @@ fn reads(p: &Param) -> String {
     list.join(", ")
 }
 
+enum FindErr {
+    Usage(OpError),
+    Ambiguous(usize, Vec<u32>),
+}
+
 /// The parameter a key means: its number, or its title whatever the case.
-fn find<'a>(params: &'a [Param], key: &str, plugin: &str) -> Result<&'a Param, OpError> {
+fn find_brief<'a>(params: &'a [Param], key: &str, plugin: &str) -> Result<&'a Param, FindErr> {
     let key = key.trim();
     if let Some(p) = plugin_param_id(key).and_then(|id| params.iter().find(|p| p.id == id)) { return Ok(p); }
     let same: Vec<&Param> = params.iter().filter(|p| p.title.trim().eq_ignore_ascii_case(key)).collect();
@@ -223,11 +275,20 @@ fn find<'a>(params: &'a [Param], key: &str, plugin: &str) -> Result<&'a Param, O
             let what = if like.is_empty() { like = params.iter().collect(); "it has" } else { "like it:" };
             let more = like.len().saturating_sub(12);
             let list: Vec<String> = like.iter().take(12).map(|p| format!("{:?}", p.title)).collect();
-            Err(OpError::Usage(format!("{plugin} has no parameter {key:?} ({what} {}{}; the plugins op lists all {})", list.join(", "), if more > 0 { format!(" and {more} more") } else { String::new() }, params.len())))
+            Err(FindErr::Usage(OpError::Usage(format!("{plugin} has no parameter {key:?} ({what} {}{}; the plugins op lists all {})", list.join(", "), if more > 0 { format!(" and {more} more") } else { String::new() }, params.len()))))
         }
-        many => {
-            let list: Vec<String> = many.iter().take(12).map(|p| format!("{} (reads {:?})", p.id, reading(p))).collect();
-            Err(OpError::Usage(format!("{plugin} has {} parameters called {key:?}: use the number, one of {}", many.len(), list.join(", "))))
+        many => Err(FindErr::Ambiguous(many.len(), many.iter().take(12).map(|p| p.id).collect())),
+    }
+}
+
+#[cfg(test)]
+fn find<'a>(params: &'a [Param], key: &str, plugin: &str) -> Result<&'a Param, OpError> {
+    match find_brief(params, key, plugin) {
+        Ok(p) => Ok(p),
+        Err(FindErr::Usage(e)) => Err(e),
+        Err(FindErr::Ambiguous(total, ids)) => {
+            let list: Vec<String> = ids.iter().filter_map(|id| params.iter().find(|p| p.id == *id)).map(|p| format!("{} (reads {:?})", p.id, reading(p))).collect();
+            Err(OpError::Usage(format!("{plugin} has {total} parameters called {:?}: use the number, one of {}", key.trim(), list.join(", "))))
         }
     }
 }
@@ -348,14 +409,6 @@ impl Session {
 /// Why a plugin can't be on a bus.
 fn late_on_a_bus(name: &str, latency: u32) -> String {
     format!("{name} delays the sound by {latency} samples, which is not compensated on a bus: put it on the tracks")
-}
-
-/// Is a plugin insert, set as it is, right for a bus? (Many plugins settle their delay only when
-/// they are loaded with their values, as a render does.)
-pub(crate) fn check_on_a_bus(ctx: &Ctx, ins: &Insert) -> Result<(), OpError> {
-    let o = open_insert(ctx, ins)?;
-    if o.loaded.latency > 0 { return Err(OpError::Invalid(late_on_a_bus(o.name(), o.loaded.latency))); }
-    Ok(())
 }
 
 /// A bypassed plugin.

@@ -52,10 +52,22 @@ pub enum Request {
     },
     /// Every parameter -> [Reply::Params]
     Params,
+    /// Selected parameters, or all shown parameters with optional text and scale -> [Reply::Params]
+    ParamsOf {
+        /// Empty: every shown parameter. Non-empty: these ids, in order.
+        #[serde(default)]
+        ids: Vec<u32>,
+        #[serde(default)]
+        scale: bool,
+        #[serde(default)]
+        text: bool,
+    },
     /// The value a text means to this parameter -> [Reply::Parsed]
     Parse { param: u32, text: String },
     /// Set values and say how they read -> [Reply::Params], these only
     Set { params: Vec<(u32, f64)> },
+    /// Restart the loaded plugin so it settles its latency, and report it -> [Reply::Latency]
+    Latency,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -65,6 +77,7 @@ pub enum Reply {
     Loaded(Loaded),
     Params { params: Vec<Param> },
     Parsed { value: Option<f64> },
+    Latency { latency: u32 },
     Failed { error: String },
 }
 
@@ -130,10 +143,40 @@ impl Param {
 }
 
 pub fn write_frame(w: &mut impl Write, kind: u8, payload: &[u8]) -> io::Result<()> {
-    w.write_all(&MAGIC.to_le_bytes())?;
-    w.write_all(&[kind])?;
-    w.write_all(&(payload.len() as u32).to_le_bytes())?;
+    let mut head = [0u8; 9];
+    head[0..4].copy_from_slice(&MAGIC.to_le_bytes());
+    head[4] = kind;
+    head[5..9].copy_from_slice(&(payload.len() as u32).to_le_bytes());
+    w.write_all(&head)?;
     w.write_all(payload)?;
+    w.flush()
+}
+
+/// Write a stereo block as an [AUDIO] frame directly, without an intermediate copy.
+pub fn write_audio(w: &mut impl Write, left: &[f32], right: &[f32]) -> io::Result<()> {
+    let n = left.len().min(right.len());
+    let payload_len = 4u32 + (n as u32) * 8;
+    let mut head = [0u8; 13];
+    head[0..4].copy_from_slice(&MAGIC.to_le_bytes());
+    head[4] = AUDIO;
+    head[5..9].copy_from_slice(&payload_len.to_le_bytes());
+    head[9..13].copy_from_slice(&(n as u32).to_le_bytes());
+    w.write_all(&head)?;
+    #[cfg(target_endian = "little")]
+    {
+        // SAFETY: f32 has no padding and every bit pattern is valid u8; on little-endian targets
+        // its in-memory bytes match `to_le_bytes`.
+        let l = unsafe { std::slice::from_raw_parts(left.as_ptr().cast::<u8>(), n * 4) };
+        let r = unsafe { std::slice::from_raw_parts(right.as_ptr().cast::<u8>(), n * 4) };
+        w.write_all(l)?;
+        w.write_all(r)?;
+    }
+    #[cfg(not(target_endian = "little"))]
+    {
+        for ch in [&left[..n], &right[..n]] {
+            for v in ch { w.write_all(&v.to_le_bytes())?; }
+        }
+    }
     w.flush()
 }
 
@@ -159,7 +202,17 @@ pub fn write_json(w: &mut impl Write, v: &impl Serialize) -> io::Result<()> {
 pub fn put_audio(left: &[f32], right: &[f32], buf: &mut Vec<u8>) {
     let n = left.len().min(right.len());
     buf.clear();
+    buf.reserve(4 + n * 8);
     buf.extend_from_slice(&(n as u32).to_le_bytes());
+    #[cfg(target_endian = "little")]
+    {
+        // SAFETY: as in `write_audio`.
+        let l = unsafe { std::slice::from_raw_parts(left.as_ptr().cast::<u8>(), n * 4) };
+        let r = unsafe { std::slice::from_raw_parts(right.as_ptr().cast::<u8>(), n * 4) };
+        buf.extend_from_slice(l);
+        buf.extend_from_slice(r);
+    }
+    #[cfg(not(target_endian = "little"))]
     for ch in [&left[..n], &right[..n]] {
         for v in ch { buf.extend_from_slice(&v.to_le_bytes()); }
     }
@@ -175,6 +228,17 @@ pub fn frames(payload: &[u8]) -> Option<usize> {
 pub fn get_audio(payload: &[u8], left: &mut [f32], right: &mut [f32]) -> bool {
     let n = left.len();
     if frames(payload) != Some(n) || right.len() != n { return false; }
+    #[cfg(target_endian = "little")]
+    {
+        let bytes = n * 4;
+        // SAFETY: `frames(payload) == Some(n)` guarantees `payload.len() == 4 + 8 * n`, and
+        // every 32-bit pattern is a valid little-endian `f32`; byte copy has no alignment constraint.
+        unsafe {
+            std::ptr::copy_nonoverlapping(payload.as_ptr().add(4), left.as_mut_ptr().cast::<u8>(), bytes);
+            std::ptr::copy_nonoverlapping(payload.as_ptr().add(4 + bytes), right.as_mut_ptr().cast::<u8>(), bytes);
+        }
+    }
+    #[cfg(not(target_endian = "little"))]
     for (ch, from) in [(left, 4), (right, 4 + 4 * n)] {
         for (v, b) in ch.iter_mut().zip(payload[from..].chunks_exact(4)) { *v = f32::from_le_bytes([b[0], b[1], b[2], b[3]]); }
     }
@@ -219,5 +283,11 @@ mod tests {
         assert_eq!(read_frame(&mut from, &mut buf).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
         let e = read_frame(&mut b"Loading preset bank...".as_slice(), &mut buf).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::InvalidData);
+        // write_audio produces the exact same frame bytes as put_audio + write_frame
+        let mut direct = Vec::new();
+        write_audio(&mut direct, &l, &r).unwrap();
+        let mut via_buf = Vec::new();
+        write_frame(&mut via_buf, AUDIO, &payload).unwrap();
+        assert_eq!(direct, via_buf);
     }
 }
