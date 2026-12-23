@@ -25,6 +25,8 @@ Neither font file is in the repository. Names of plugins, of Claude Code and of 
 - Pan centre, not muted, no effects, and 0.0 dB for `vo`: the defaults, because the brief gives none.
 - `OldReverb.vst3`, and trying a plugin before keeping it. That "Compressor Stereo" is one of LSP's. The words that explain a setting.
 - The part that repeats on Listen, 6.0–9.0 s. All health checks on Setup and what to do about each.
+- The 256-colour values on a light background are close to each other for someone who can't see red or green (fine and close, passed and
+  warning, voice and effects), and voice and warning share one. The signs tell them apart.
 - All keys. `esc` stops the agent, and the two reels `(/)────(\)` turn while it works.
 - Plugins stand under the name of their family, not their maker, which no document here names.
 

@@ -6,14 +6,12 @@ drawing-session-dark.png, drawing-session-light.png     brand/screens/session-80
                                                         it is a drawing, because pictures get copied without their caption.
 social.png                                              1280 x 640: mark, name, tagline, and side A above side B. A graphic, not a screenshot.
 
-It uses brand/tools and needs what they need: see the top of draw.py and marks.py. Set TAPEHAND_SCRATCH for temporary files.
+It uses brand/tools and needs what they need: see the top of draw.py and marks.py.
 """
-import os
 import pathlib
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-os.environ.setdefault("TAPEHAND_SCRATCH", "D:/scratch/tapehand-design/readme")
 sys.path[:0] = [str(HERE.parent / "tools"), str(HERE.parent / "tools" / "screens")]     # first, as Python has a wave module of its own
 
 from PIL import Image

@@ -92,7 +92,7 @@ tapeh render episode.tapeh.json -o final.wav
 ```
 
 If you don't agree, tell the agent what to change, or take back its last change with `tapeh undo episode.tapeh.json`, and again for the
-one before. Cuts and settings are kept in the project file: your recordings stay whole.
+one before. Cuts and settings are kept in the project file, not in your recordings.
 
 `--auto-mode` is what makes full renders and long cuts wait. It holds what goes through tapehand's own tools. An agent that may also use
 your shell could run `tapeh` there without waiting for you.

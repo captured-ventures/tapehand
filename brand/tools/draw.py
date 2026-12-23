@@ -17,9 +17,9 @@ and writes drawing-NAME-80x24-dark.png and -light.png next to the screens, brand
 stops with a message if a colour has too little contrast, or if a screen has the wrong size, a character that terminal fonts
 lack, or no project, agent, approvals or keys on it.
 
-Text is drawn as outlines of Cascadia Mono (SIL Open Font License 1.1), which isn't in the repository. Set
-TAPEHAND_FONTS to a folder with CascadiaMono.ttf (github.com/google/fonts, ofl/cascadiamono) and TAPEHAND_SCRATCH to one
-for temporary files. Lines, blocks and braille are drawn as shapes, the way terminals do it.
+Text is drawn as outlines of Cascadia Mono (SIL Open Font License 1.1), which isn't in the repository. Put
+CascadiaMono.ttf (github.com/google/fonts, ofl/cascadiamono) in target/brand/fonts, or set TAPEHAND_FONTS to its folder.
+Temporary files go to target/brand, or to TAPEHAND_SCRATCH. Lines, blocks and braille are drawn as shapes, the way terminals do it.
 """
 import base64
 import json
@@ -38,8 +38,8 @@ from fontTools.varLib import instancer
 from PIL import Image
 
 BRAND = pathlib.Path(__file__).resolve().parents[1]
-FONTS = pathlib.Path(os.environ.get("TAPEHAND_FONTS", "D:/scratch/tapehand-design/fonts"))
-SCRATCH = pathlib.Path(os.environ.get("TAPEHAND_SCRATCH", "D:/scratch/tapehand-design"))
+SCRATCH = pathlib.Path(os.environ.get("TAPEHAND_SCRATCH", BRAND.parent / "target/brand")).resolve()
+FONTS = pathlib.Path(os.environ.get("TAPEHAND_FONTS", SCRATCH / "fonts")).resolve()
 BROWSERS = ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
             "/usr/bin/google-chrome", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
 GROUNDS = {"dark": ["#000000", "#1e1e1e"], "light": ["#ffffff", "#fdf6e3"]}   # the four backgrounds of the brief
@@ -393,8 +393,9 @@ def main(args):
     only = [a for a in args if not a.startswith("--")]
     if unknown := {a for a in args if a.startswith("--")} - {"--check", "--nocolor", "--256"}:
         sys.exit(f"{', '.join(unknown)}?\n\n{__doc__}")
-    if not (FONTS / "CascadiaMono.ttf").exists() or not SCRATCH.is_dir():
-        sys.exit(f"No CascadiaMono.ttf in {FONTS}, or no folder {SCRATCH}: set TAPEHAND_FONTS and TAPEHAND_SCRATCH (see the top of this file)")
+    if not (FONTS / "CascadiaMono.ttf").exists():
+        sys.exit(f"No CascadiaMono.ttf in {FONTS}: put it there, or set TAPEHAND_FONTS (see the top of this file)")
+    SCRATCH.mkdir(parents=True, exist_ok=True)
     extra = ["nocolor"] * ("--nocolor" in args) + ["dark-256", "light-256"] * ("--256" in args)
     try:
         p = load_tokens()

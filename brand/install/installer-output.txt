@@ -62,6 +62,6 @@ tapehand 0.1.0
 Stopped. Nothing was downloaded, and nothing on this computer was changed.
 
 You can build tapehand from source, but it hasn't been tested on this system.
-That takes a current stable Rust (https://rustup.rs) and a minute or two:
+That takes a current stable Rust (https://rustup.rs) and a few minutes:
   cargo install --locked --git https://github.com/captured-ventures/tapehand \
     tapehand-cli tapehand-plugin-host

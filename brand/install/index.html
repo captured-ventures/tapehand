@@ -191,34 +191,15 @@ button:hover, button.done { background: var(--ui-accent); color: var(--ground); 
 </li>
 </ol>
 <p class="undo">Nothing else is installed. To undo it, delete what <b>3</b> copied and take out what <b>4</b> added.</p>
-</div>
-</section>
-
-<section id="unsigned" aria-labelledby="unsigned-name">
-<h2 id="unsigned-name">Not signed</h2>
-<div>
-<p>The programs aren’t signed by a known publisher, so your system can’t tell you who made them. Windows may ask before the first start. macOS may block them if the archive came through a browser; the line above doesn’t use one. If you downloaded the archive yourself, this takes off the mark that macOS goes by:</p>
+<p><strong>The programs aren’t signed</strong> by a known publisher, so your system can’t tell you who made them. Windows may ask before the first start. macOS may block them if the archive came through a browser; the line above doesn’t use one. If you downloaded the archive yourself, this takes off the mark that macOS goes by:</p>
 <pre><code>xattr -d com.apple.quarantine tapeh tapeh-plugin-host</code></pre>
-</div>
-</section>
-
-<section id="read" aria-labelledby="read-name">
-<h2 id="read-name">Read it first</h2>
-<div>
 <!-- proposed: that both addresses are served as text/plain, so that a browser shows them instead of saving them -->
-<p>The script is plain text. Open its address in your browser:</p>
+<p><strong>You can read the script first.</strong> It is plain text. Open its address in your browser:</p>
 <dl class="each">
 <dt>macOS, Linux</dt>
 <dd><code>https://tapehand.sh/install.sh</code></dd>
 <dt>Windows</dt>
 <dd><code>https://tapehand.sh/install.ps1</code></dd>
-</dl>
-<p>To run the very copy you have read, save it and run that file:</p>
-<dl class="each">
-<dt>macOS, Linux</dt>
-<dd><code>sh install.sh</code></dd>
-<dt>Windows</dt>
-<dd><code>powershell <span class="whole">-ExecutionPolicy Bypass</span> <span class="whole">-File install.ps1</span></code></dd>
 </dl>
 </div>
 </section>
@@ -226,7 +207,7 @@ button:hover, button.done { background: var(--ui-accent); color: var(--ground); 
 <section id="source" aria-labelledby="source-name">
 <h2 id="source-name">Build it from source</h2>
 <div>
-<p>This takes a current stable <a href="https://rustup.rs">Rust</a> and a minute or two. On Windows it also takes Visual Studio’s C++ build tools, which the Rust installer offers.</p>
+<p>This takes a current stable <a href="https://rustup.rs">Rust</a> and a few minutes. On Windows it also takes Visual Studio’s C++ build tools, which the Rust installer offers.</p>
 <div class="command"><pre><code><span class="whole">cargo install --locked --git</span> <span class="roomy">https://github.com/captured-ventures/tapehand</span> <span class="roomy"><span class="whole">tapehand-cli</span> <span class="whole">tapehand-plugin-host</span></span></code></pre></div>
 <p>It puts the same two programs on your <code>PATH</code>. On other systems, such as Intel Macs or Linux on ARM, it is the only way, but tapehand hasn’t been tested there.</p>
 </div>
