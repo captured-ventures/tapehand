@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::io::Write;
 use std::path::Path;
 
 use common::*;
@@ -155,7 +156,8 @@ fn upper_and_lower_case_as_the_disk_sees_them() {
     std::fs::create_dir_all(s.proj().join(".tapeh")).unwrap();
     let before = std::fs::read(s.proj().join("audio/host.wav")).unwrap();
     let same = s.proj().join("AUDIO/HOST.WAV").exists();
-    println!("upper and lower case are {} here", if same { "the same" } else { "different" });
+    // Not println!, which a passing test keeps to itself: the log should say which half was tested.
+    writeln!(std::io::stderr(), "outputs-case: upper and lower case are {} here", if same { "the same" } else { "different" }).unwrap();
     assert!(same || !cfg!(windows));
     if same {
         refused(&s.ctx(), &p, "AUDIO/HOST.WAV", "is the audio file of track \"host\"");
