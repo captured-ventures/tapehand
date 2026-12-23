@@ -1,6 +1,6 @@
 """The Setup screens: the agent, what it may do, an update, and the checks. Run it to write both.
 
-What an agent may do, the commands and the remedies are those of README.md: "MCP server", "Plugins" and "tapeh auto". The one
+What an agent may do, the commands and the remedies are those of docs/mcp.md, docs/plugins.md and docs/auto.md. The one
 warning is the plugin that couldn't be loaded on the Plugins screen: it doesn't stop this project, which uses none.
 """
 from base import Canvas

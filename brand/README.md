@@ -10,7 +10,7 @@ Break out the tab and nothing can be recorded over it: here that is **your appro
 | Mark, name, both together, favicons, the mark for a terminal | [mark/](mark), all on one [sheet](mark/sheet.png) |
 | Colours, as a file programs read | [tokens.json](tokens.json), to look at: [palette.png](palette.png) |
 | The planned terminal app: exact characters (`.txt`), their colours (`.ink`, by [ink.json](screens/ink.json)), drawings | [screens/](screens): the five screens at 80×24 and 120×40, Session and Agent also while working, waiting, after a failed check and without a project, Session also with a missing file, for a video and in ASCII without colour |
-| Draft of the public README, its pictures, the social image | [readme/](readme) |
+| The pictures in the README, and the social image | [readme/](readme) |
 | The page for tapehand.sh, and what the installer prints | [install/](install) |
 | What is borrowed, derived or made up | [SOURCES.md](SOURCES.md) |
 
