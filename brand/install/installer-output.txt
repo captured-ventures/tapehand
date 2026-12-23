@@ -1,25 +1,26 @@
-What the installer prints. DRAFT, 2026-12-22: neither script exists yet.
+What the installer prints. The scripts are install/install.sh and
+install/install.ps1, and their tests compare them with the three blocks below.
 
-Real:      0.1.0 is the version in Cargo.toml, not released yet. The Release
-           workflow makes archives with these names, and SHA256SUMS. All
-           commands exist.
-Proposed:  the four steps and their numbers, which are those of the page; the
-           folders; the PATH, on Windows also that of the open window; the
-           check of the archive against SHA256SUMS; and that the scripts are
-           made anew for each release and know its version, for the first line.
-Variable:  <you> is the name of the user. On Linux, block 1 says "Linux on
+Not yet:   there is no release, so no 0.1.0 either, and tapehand.sh doesn't
+           serve the scripts.
+Variable:  <you> is the name of the user, and 0.1.0 the version, which the
+           scripts read from SHA256SUMS. On Linux, block 1 says "Linux on
            x86-64" and linux-x64. If the folder is on the PATH already, 4 says
-           so, and "in a new terminal" goes. In block 3, 1 says what was found;
-           on Windows the cargo command has no backslash and is one line.
+           so, and "in a new terminal" goes; for plain sh on Linux it is "after
+           you log in again". In block 3, 1 says what was found;
+           on Windows the cargo command has no backslash and is one line, and
+           Visual Studio's C++ build tools are mentioned.
 Rules:     ASCII only and at most 80 columns, because PowerShell 5.1 and LANG=C
-           mangle the rest. No colour. Block 3 ends with an exit code that
-           isn't 0. The quotes around "--" in block 2 have to stay: PowerShell
+           mangle the rest. No colour. Whatever goes wrong, the last line starts
+           with "Stopped." and says what was changed, and the exit code isn't 0.
+           On Windows that line is an error, so PowerShell adds where it comes
+           from. The quotes around "--" in block 2 have to stay: PowerShell
            drops a bare -- if claude is a script, as npm installs it.
 
 
 == 1. macOS and Linux: it worked ===============================================
 
-tapehand 0.1.0
+Installing tapehand
 
 |1 This is macOS on Apple silicon. There are programs for it.
 |2 Downloaded tapeh-0.1.0-macos-arm64.tar.gz. Its checksum is right.
@@ -36,7 +37,7 @@ Or start a project yourself:
 
 == 2. Windows: it worked =======================================================
 
-tapehand 0.1.0
+Installing tapehand
 
 |1 This is Windows on x86-64. There are programs for it.
 |2 Downloaded tapeh-0.1.0-windows-x64.zip. Its checksum is right.
@@ -54,14 +55,14 @@ Or start a project yourself:
 
 == 3. There are no programs for this system ====================================
 
-tapehand 0.1.0
+Installing tapehand
 
 |1 This is macOS on an Intel processor. There are no programs for it.
 |  There are for macOS on Apple silicon, and Windows and Linux on x86-64.
-
-Stopped. Nothing was downloaded, and nothing on this computer was changed.
 
 You can build tapehand from source, but it hasn't been tested on this system.
 That takes a current stable Rust (https://rustup.rs) and a few minutes:
   cargo install --locked --git https://github.com/captured-ventures/tapehand \
     tapehand-cli tapehand-plugin-host
+
+Stopped. Nothing was downloaded, and nothing on this computer was changed.

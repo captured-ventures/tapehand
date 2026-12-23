@@ -26,6 +26,8 @@ These are the lines it holds. A way across one of them is a security problem:
 - **A plugin is somebody else's native code, with your user's rights.** It runs in a process of its own so that a crash doesn't lose
   your render. That is not a sandbox.
 - **An agent with other tools,** such as a shell, can do whatever those allow, running `tapeh approve` included. The limits above are on tapehand's own tools.
+- **The install scripts find a damaged download, not a forged one.** The checksum comes from the same release as the archive, and the
+  programs aren't signed.
 - **Links are followed.** A symbolic link inside the project's folder can lead out of it.
 - **On the command line, `tapeh` does what you type,** with any path. One exception: a render doesn't replace a file its project needs, or another
   project.

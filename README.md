@@ -41,8 +41,14 @@ Linux `tapeh` in them is static, so it runs in any container; its `tapeh-plugin-
 macOS may block them if the archive came through a browser; `xattr -d com.apple.quarantine tapeh tapeh-plugin-host`
 takes the mark off that it goes by.
 
+The two scripts in [install/](install) will do that for you, from `https://tapehand.sh/install.sh` (macOS, Linux) and
+`https://tapehand.sh/install.ps1` (Windows): they fetch the archive for the system from the latest release, compare its checksum, copy
+the programs into a folder of the user and add that to the `PATH`. Run again, they update. They have nothing to fetch before the first
+release.
+
 To publish a release: set `version` in `Cargo.toml` (and run a build, for `Cargo.lock`), merge that,
-and push the tag `v<version>`. The Release workflow does the rest.
+and push the tag `v<version>`. The Release workflow does the rest, and publishes nothing if the install scripts fail with the new
+archives. The scripts themselves stay as they are.
 
 ### Usage
 
