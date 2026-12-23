@@ -2,9 +2,9 @@
 
 #[cfg(windows)]
 mod imp {
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-    use windows::Win32::System::Threading::{
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+    use windows_sys::Win32::System::Threading::{
         CreateWaitableTimerExW, SetWaitableTimer, WaitForSingleObject, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
         INFINITE, TIMER_ALL_ACCESS,
     };
@@ -36,9 +36,12 @@ mod imp {
     impl Clock {
         pub fn new(block_frames: usize, sample_rate: u32) -> Self {
             let timer = unsafe {
-                CreateWaitableTimerExW(None, windows::core::PCWSTR::null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0)
-                    .or_else(|_| CreateWaitableTimerExW(None, windows::core::PCWSTR::null(), 0, TIMER_ALL_ACCESS.0))
-                    .unwrap_or_default()
+                let h = CreateWaitableTimerExW(std::ptr::null(), std::ptr::null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+                if h.is_null() {
+                    CreateWaitableTimerExW(std::ptr::null(), std::ptr::null(), 0, TIMER_ALL_ACCESS)
+                } else {
+                    h
+                }
             };
             Self { timer, freq: freq(), base: now_ticks(), n: 0, block_frames: block_frames as i64, sample_rate: sample_rate as i64, resyncs: 0 }
         }
@@ -63,7 +66,7 @@ mod imp {
                 let hundred_ns = ((deadline - now) as i128 * 10_000_000 / self.freq as i128) as i64;
                 let due = -hundred_ns.max(1); // negative = relative
                 unsafe {
-                    if !self.timer.is_invalid() && SetWaitableTimer(self.timer, &due, 0, None, None, false).is_ok() {
+                    if !self.timer.is_null() && SetWaitableTimer(self.timer, &due, 0, None, std::ptr::null(), 0) != 0 {
                         WaitForSingleObject(self.timer, INFINITE);
                     } else {
                         std::thread::sleep(std::time::Duration::from_nanos(hundred_ns as u64 * 100));
@@ -74,7 +77,7 @@ mod imp {
     }
     impl Drop for Clock {
         fn drop(&mut self) {
-            if !self.timer.is_invalid() { unsafe { let _ = CloseHandle(self.timer); } }
+            if !self.timer.is_null() { unsafe { let _ = CloseHandle(self.timer); } }
         }
     }
 }

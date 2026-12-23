@@ -10,6 +10,6 @@ description = "The tapehand MCP server (spec §6.5): one tool per op, stdio, app
 tapehand-ops = { workspace = true }
 tapehand-project = { workspace = true }
 rmcp = { version = "3.16", default-features = false, features = ["server", "transport-io"] }
-tokio = { version = "1", features = ["rt-multi-thread", "io-std"] }
+tokio = { version = "1", features = ["rt", "io-std"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

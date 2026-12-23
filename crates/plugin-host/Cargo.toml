@@ -24,7 +24,7 @@ libc = "0.2"
 core-foundation-sys = "0.8"
 
 [target.'cfg(windows)'.dependencies]
-windows = { workspace = true, features = [
+windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_System_Com",
     "Win32_System_Console",
