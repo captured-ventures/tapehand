@@ -384,10 +384,12 @@ tapeh reject show.tapeh.json p1      # take it off without running it
 ```
 
 `tapeh auto` also asks about them when its session ends (see below). With any other client nobody asks by itself, so the
-agent is told to point you to `tapeh requests`. An approved request goes through the same checks as a call from the agent: it
-can't leave the project's folder (`--allow-paths <dir>` allows another one, as for the server) or replace a file the project
-needs, even if the list was edited. If it fails, it stays on the list. A held `undo` is dropped, not run: it would undo a
-different change by now. Ids are not used twice.
+agent is told to point you to `tapeh requests`.
+
+An approved request goes through the same checks as a call from the agent: it can't leave the project's folder
+(`--allow-paths <dir>` allows another one, as for the server) or replace a file the project needs, even if the list was
+edited. Otherwise it runs like a command of yours, so with the project's plugins. If it fails, it stays on the list. A held
+`undo` is dropped, not run: it would undo a different change by now. Ids are not used twice.
 
 `--yes` approves everything up front and turns the gate off. In any mode, a render may not overwrite a file the project needs (the same
 check as on the command line, see [Usage](#usage)); a render creates missing folders for an output inside the project directory.

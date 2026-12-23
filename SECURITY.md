@@ -13,7 +13,8 @@ These are the lines it holds. A way across one of them is a security problem:
 
 - **Agents stay in the project's folder.** `tapeh mcp` and `tapeh auto` refuse paths outside it, unless you allowed them with
   `--allow-paths`. A project file can't name audio outside its own folder either.
-- **Agents run no plugins** unless you started them with `--plugins`.
+- **Agents run no plugins** unless you started them with `--plugins`. What you approve with `tapeh approve` runs like a command of your
+  own, with the plugins the project uses.
 - **A project can only use plugins you installed.** It names them by id. It can't bring one along or say where to load it from.
 - **`tapeh auto` and `tapeh mcp --auto-mode` wait for you** before the final render and long cuts, unless you said `--yes`. The server
   enforces this, not the prompt. What waits is checked again when you approve it, so an edited list can't reach outside the project's
