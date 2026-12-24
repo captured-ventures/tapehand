@@ -3,7 +3,7 @@
 This is https://tapehand.sh. A change here is online only after somebody publishes it: site/README.md says how. A comment with the word
 "draft" in capitals keeps an unfinished page from being published.
 The scripts are in install/ at the top of the repository. They do what is said here: change both together.
-What they print is in installer-output.txt, with the same numbers 1 to 4.
+What they print is in installer-output.txt, with the same numbers 1 to 4. Here it says <version>: a number would be old after the next release.
 The page loads nothing: fonts and waveforms are in this file. brand/tools/page.py makes both and puts them between the "made by" comments.
 It can be read and used without scripts.
 -->
@@ -369,11 +369,11 @@ footer p { color: #c9beaa; font-size: .9375rem; }
 </li>
 </ol>
 <div class="prints">
-<h3>What it prints, here for version 0.1.0</h3>
+<h3>What it prints</h3>
 <pre class="unix"><code>Installing tapehand
 
 <i>|1</i> This is macOS on Apple silicon. There are programs for it.
-<i>|2</i> Downloaded tapeh-0.1.0-macos-arm64.tar.gz. Its checksum is right.
+<i>|2</i> Downloaded tapeh-&lt;version&gt;-macos-arm64.tar.gz. Its checksum is right.
 <i>|3</i> Copied tapeh and tapeh-plugin-host to ~/.local/bin,
 <i>|</i>  and the README and licences to ~/.local/share/tapeh.
 <i>|4</i> Added ~/.local/bin to your PATH, with one line in ~/.zshrc.
@@ -386,7 +386,7 @@ Or start a project yourself:
 <pre class="windows"><code>Installing tapehand
 
 <i>|1</i> This is Windows on x86-64. There are programs for it.
-<i>|2</i> Downloaded tapeh-0.1.0-windows-x64.zip. Its checksum is right.
+<i>|2</i> Downloaded tapeh-&lt;version&gt;-windows-x64.zip. Its checksum is right.
 <i>|3</i> Copied tapeh.exe, tapeh-plugin-host.exe, the README and the licences to
 <i>|</i>  C:\Users\&lt;you&gt;\AppData\Local\Programs\tapeh
 <i>|4</i> Added that folder to the PATH of your user, and of this window.
