@@ -1,9 +1,10 @@
-"""Compares what tapehand says about itself with the newest release. Changes nothing but target/sync/.
+"""Compares what tapehand says about itself with the newest release. Changes only target/sync/, and fetches main and the release's tag.
 
     python .claude/skills/sync/check.py            every check
     python .claude/skills/sync/check.py docs page  only these
 
-One line for each check: ok, DRIFT with what differs, or "couldn't", which proves nothing. The exit code is 0 only if all are ok.
+One line for each check: ok, DRIFT with what differs, or "couldn't", which proves nothing. "Look" is for a person to read. The exit code is
+0 if all are ok, 1 if something differs, and 2 if nothing does but a check couldn't be made.
 Needs gh (signed in) and, for "page", numpy; for "site", site/requirements.txt.
 """
 import concurrent.futures
@@ -46,9 +47,18 @@ def text(path):
     return (ROOT / path).read_text(encoding="utf-8")
 
 
+def look(what):
+    print(f"Look   {what}")
+
+
 def released():
     """The newest release: its tag and its notes."""
     return json.loads(run("gh", "release", "view", "-R", REPO, "--json", "tagName,body"))
+
+
+def tags():
+    """Every release, the newest first."""
+    return [r["tagName"] for r in json.loads(run("gh", "release", "list", "-R", REPO, "--exclude-drafts", "--json", "tagName", "-L", "100"))]
 
 
 def program(tag):
@@ -70,6 +80,20 @@ def program(tag):
     return exe
 
 
+def helps(exe):
+    """What --help says about every command: {("insert", "add"): text, ...}, and {(): text} for the program."""
+    def below(said):
+        listed = re.search(r"^Commands:\n(.*?)\n\n", said, re.S | re.M)
+        return [c for c in re.findall(r"^  ([a-z][\w-]*)", listed[1], re.M) if c != "help"] if listed else []
+
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        first = run(exe, "--help")
+        top = below(first)
+        said = {(): first} | {(c,): h for c, h in zip(top, pool.map(lambda c: run(exe, c, "--help"), top))}
+        subs = [(*c, s) for c, h in said.items() if c for s in below(h)]
+        return said | dict(zip(subs, pool.map(lambda c: run(exe, c[0], "x", c[1], "--help"), subs)))
+
+
 # ---- The checks: each returns what differs ----
 
 def version(tag):
@@ -81,24 +105,30 @@ def version(tag):
         yield "main has changes to the program that aren't released, so its docs may be ahead of the release:\n" + ahead
 
 
+def changes(tag):
+    """What the release before said differently in its help and its schemas."""
+    every = tags()
+    if tag == every[-1]:
+        return
+    before = every[every.index(tag) + 1]
+    old, new = ({" ".join(("tapeh", *c)): h for c, h in helps(program(t)).items()} | {"tapeh schema": run(program(t), "schema")} for t in (before, tag))
+    differ = sorted(c for c in old.keys() | new.keys() if old.get(c) != new.get(c))
+    look(f"since {before}, help or schemas changed for: {', '.join(differ)}" if differ else f"no command, flag, default or report field has changed since {before}")
+    if run("git", "diff", "--stat", before, tag, "--", "corpus/expected").strip():
+        look(f"the reference mixes have changed since {before}: measure the levels in the README again")
+    yield from ()
+
+
 def docs(tag):
     """Every tapeh command and flag in the README and the manual exists, every command is in the manual, and so are the effects' parameters."""
     exe = program(tag)
-
-    def helped(*command):
-        said = run(exe, *command, "--help")
-        listed = re.search(r"^Commands:\n(.*?)\n\n", said, re.S | re.M)
-        return {c for c in re.findall(r"^  ([a-z][\w-]*)", listed[1], re.M) if c != "help"} if listed else set(), set(re.findall(r"(?<![\w-])--[a-z][\w-]*", said))
-
-    with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        top, _ = helped()
-        known = {(c,): h for c, h in zip(top, pool.map(helped, top))}
-        subs = [(c, s) for (c,), (below, _) in known.items() for s in below]
-        known |= dict(zip(subs, pool.map(lambda c: helped(*c[:1], "x", c[1]), subs)))
+    said = helps(exe)
+    known = {c: ({s[1] for s in said if len(s) == 2 and s[:1] == c}, set(re.findall(r"(?<![\w-])--[a-z][\w-]*", h))) for c, h in said.items() if c}
+    top, subs = {c[0] for c in known}, [c for c in known if len(c) == 2]
     flags = set().union(*(f for _, f in known.values()))
-    theirs, wrong, manual = set(), [], []
+    theirs, wrong, manual, typed = set(), [], [], []
 
-    def look(where, words, sure):
+    def names(where, words, sure):
         """One command, without the word tapeh in front."""
         if not words or words[0] not in top:
             return [f"{where}: there is no `tapeh {words[0]}`"] if sure and words and re.fullmatch(r"[a-z][\w-]*", words[0]) else []
@@ -115,7 +145,9 @@ def docs(tag):
         for line in lines:
             if part := re.search(r'(?:^|[|;] ?|"?--"? )tapeh ((?!--).*)', line):
                 try:
-                    wrong += look(name, shlex.split(part[1]), True)
+                    words = shlex.split(re.split(r" [>|] |; ", part[1])[0])
+                    wrong += names(name, words, True)
+                    typed.append((name, words))
                 except ValueError:
                     wrong.append(f"{name}: can't be typed like this: {line}")
             else:
@@ -123,16 +155,35 @@ def docs(tag):
         for c in inline:
             words = c.removeprefix("tapeh ").split()
             if words[0] in top or (c.startswith("tapeh ") and words[0][0] not in "-<"):
-                wrong += look(name, words, c.startswith("tapeh "))
+                wrong += names(name, words, c.startswith("tapeh "))
             elif words[0].startswith("--"):
                 if (f := words[0].split("=")[0]) not in flags | theirs | {"--", "--effort", "--version", "--help"}:
                     wrong.append(f"{name}: nothing has the flag {f}")
         if path in MANUAL:
             manual += lines + inline
+        for flag, number in re.findall(r"`(?:tapeh \w+ )?(--[a-z-]+)`[^`.]{0,20}\(default (-?[\d.]+)", md):
+            if real := set(re.findall(rf"{flag} <[^>]*>(?:(?!\n +(?:-\w, )?--).)*?\[default: ([^\]]+)\]", "\n".join(said.values()), re.S)):
+                if float(number) not in {float(r) for r in real}:
+                    wrong.append(f"{name}: the default of {flag} is {' or '.join(sorted(real))}, not {number}")
     code = "\n".join(manual)
     wrong += [f"the manual doesn't mention `tapeh {c}`" for c in sorted(top) if not re.search(rf"(?<![\w-]){c}(?![\w-])", code)]
 
-    WORK.mkdir(parents=True, exist_ok=True)
+    # The program is the best judge of an example. In an empty folder it gets as far as looking for the project, which is exit code 4. Code 2
+    # says that it doesn't understand the line. Left out is what would start Claude, a server or a search for plugins, or waits for a pipe.
+    empty = WORK / "empty"
+    shutil.rmtree(empty, ignore_errors=True)
+    empty.mkdir(parents=True)
+
+    def understood(example):
+        name, words = example
+        if words[0] in ("auto", "eval", "mcp", "plugins", "init") or words[0] not in top or "-" in words:
+            return []
+        done = subprocess.run([str(exe), *words], cwd=empty, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=30)
+        return [f"{name}: `tapeh {' '.join(words)}`: {' '.join((done.stderr or done.stdout).split())[:200]}"] if done.returncode == 2 else []
+
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        wrong += [w for found in pool.map(understood, typed) for w in found]
+
     show = WORK / "sync.tapeh.json"
     show.unlink(missing_ok=True)
     run(exe, "init", show)
@@ -187,8 +238,7 @@ def page(tag):
 def numbers(tag):
     """Versions of tapehand in files where they get old. These hold history, drawings and test data, and may name any."""
     may = re.compile(r"docs/(specs|design)/|brand/(screens|tools/screens)/|brand/SOURCES\.md|brand/install/installer-output\.txt|install/test\.|Cargo\.|crates/|corpus/|\.github/|\.claude/")
-    tags = [r["tagName"][1:] for r in json.loads(run("gh", "release", "list", "-R", REPO, "--json", "tagName", "-L", "100"))]
-    found = re.compile(rf"(?<![\d.])v?({'|'.join(map(re.escape, tags))})(?![\d.]*\d)")
+    found = re.compile(rf"(?<![\d.])v?({'|'.join(re.escape(t[1:]) for t in tags())})(?![\d.]*\d)")
     for name in run("git", "ls-files").splitlines():
         if not may.match(name) and (ROOT / name).suffix not in (".png", ".svg", ".ink"):
             for i, line in enumerate((ROOT / name).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
@@ -220,6 +270,8 @@ def site(tag):
         run(sh, "site/build.sh", cwd=copy, env=env)
         done = subprocess.run([sh, "site/check.sh", SITE], cwd=copy, env=env, capture_output=True, encoding="utf-8", errors="replace")
         if done.returncode == 0:
+            newer = [f for f in run("git", "diff", "--name-only", tag, "origin/main", "--", "docs/*.md").split() if f.count("/") == 1 and "development" not in f]
+            look(f"the site has the manual of {manual}" + (f", and main has changed {', '.join(newer)} since" if newer and manual == tag else ""))
             return
         said = said or done.stdout.strip().splitlines()[-1]
     yield f"it doesn't serve what main and the release have: {said}"
@@ -232,7 +284,7 @@ def about(_):
         yield f"the About box links to {box['homepageUrl'] or 'nothing'}"
     if not box["description"]:
         yield "the About box has no description"
-    print(f"       About box: {box['description']!r}, topics: {' '.join(t['name'] for t in box['repositoryTopics'] or [])}")
+    look(f"the About box says {box['description']!r}, with the topics {' '.join(t['name'] for t in box['repositoryTopics'] or [])}")
 
 
 def notes(tag, body):
@@ -243,22 +295,22 @@ def notes(tag, body):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    checks = {f.__name__: f for f in (version, docs, settings, lists, page, numbers, site, about, notes)}
+    checks = {f.__name__: f for f in (version, changes, docs, settings, lists, page, numbers, site, about, notes)}
     chosen = sys.argv[1:] or list(checks)
     if strange := set(chosen) - set(checks):
         sys.exit(f"There is no check {', '.join(strange)}. There are: {' '.join(checks)}")
     release = released()
     print(f"Against {release['tagName']}, the newest release\n")
-    bad = False
+    drift = missing = False
     for name in chosen:
         try:
             wrong = list(checks[name](release["tagName"], *([release["body"]] if name == "notes" else [])))
-            print(f"{'DRIFT ' if wrong else 'ok    '} {name}", *(w.replace("\n", "\n         ") for w in wrong), sep="\n       - " if wrong else "")
+            print(f"{'DRIFT ' if wrong else 'ok    '} {name}", *(w.replace("\n", "\n         ") for w in wrong), sep="\n       - ")
+            drift |= bool(wrong)
         except (Couldnt, subprocess.CalledProcessError, OSError) as e:
-            wrong = [e]
+            missing = True
             print(f"couldn't {name}\n       - {e}")
-        bad = bad or bool(wrong)
-    sys.exit(bad)
+    sys.exit(1 if drift else 2 if missing else 0)
 
 
 if __name__ == "__main__":
