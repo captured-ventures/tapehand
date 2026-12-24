@@ -14,7 +14,7 @@ project file is defined in `crates/project`, and measuring is in `crates/analysi
 the other crates.
 
 `install/` has the scripts that install a release, and their tests. What they print is in `brand/install/installer-output.txt`, and the page
-that offers them is next to it. `site/` puts both online.
+that offers them is next to it. `site/` puts both online, and makes the manual there out of `docs/*.md`.
 
 ## Checking a change
 
@@ -50,4 +50,6 @@ sh install/test.sh                              # the install scripts; on Window
 - Comments say why, not what. Write plain English, for someone who doesn't know the code.
 - When behavior changes, the README and the page in `docs/` that describes it change in the same pull request, and so does the spec if a
   decision did.
+- After a release, or when docs and site look out of date, follow [the sync skill](.claude/skills/sync/SKILL.md). Its `check.py` compares them
+  with the released program.
 - Work on a branch and open a pull request against `main`.

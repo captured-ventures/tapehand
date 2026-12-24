@@ -1,13 +1,27 @@
 name: Site
 
-# tapehand.sh: the install page and the two scripts, at Cloudflare. A pull request that touches them serves them on the CI
-# machine and publishes nothing. To publish, start this workflow by hand on main (Actions, Site, Run workflow). It needs two
-# secrets, CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (site/README.md says which rights), and refuses as long as the
-# install lines on the page couldn't work.
+# tapehand.sh: the first page, the manual and the two install scripts, at Cloudflare. A pull request that touches them serves
+# them on the CI machine and publishes nothing. They are published after every release, which release.yml sees to, and when
+# somebody starts this workflow by hand on main (Actions, Site, Run workflow). It needs two secrets, CLOUDFLARE_ACCOUNT_ID and
+# CLOUDFLARE_API_TOKEN (site/README.md says which rights), and refuses as long as the install lines on the page couldn't work.
 on:
   pull_request:
-    paths: [".github/workflows/site.yml", "site/**", "install/install.*", "brand/install/index.html"]
+    paths:
+      - .github/workflows/site.yml
+      - site/**
+      - install/install.*
+      - brand/install/index.html
+      - brand/mark/lockup.svg
+      - brand/tools/page.py
+      - docs/*.md
+      - README.md
   workflow_dispatch:
+    inputs:
+      manual:
+        description: The manual of the newest release, or the one on main (only if it describes nothing that isn't released)
+        type: choice
+        options: [release, main]
+        default: release
 
 permissions:
   contents: read
@@ -26,12 +40,35 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # People install the newest release, and main can be ahead of it. The page and the scripts always come from main.
+      - name: the manual for the version people get
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL: ${{ inputs.manual }}
+        run: |
+          tag=$(gh release view --json tagName --jq .tagName)
+          git fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
+          git checkout -q "$tag" -- Cargo.toml
+          if [ "$MANUAL" = release ]; then git checkout -q "$tag" -- docs; fi
+          echo "$tag, with the manual of: $MANUAL"
+
       - name: what would be served
         run: |
           shellcheck site/*.sh
-          sh site/build.sh
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install -q --require-hashes --only-binary :all: -r site/requirements.txt
+          PATH="$RUNNER_TEMP/python/bin:$PATH" sh site/build.sh
           (cd site && nohup npx --yes "$WRANGLER" dev --port 8788 --ip 127.0.0.1 >"$RUNNER_TEMP/wrangler.log" 2>&1) &
           sh site/check.sh http://127.0.0.1:8788 || { cat "$RUNNER_TEMP/wrangler.log"; exit 1; }
+
+      # what was checked is what is published
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: site/public/
+          if-no-files-found: error
+          retention-days: 14
 
   publish:
     needs: check
@@ -50,12 +87,16 @@ jobs:
             echo "::error::brand/install/index.html still calls itself a draft."; exit 1
           fi
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site/public
+
       - name: publish
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          sh site/build.sh
           cd site
           npx --yes "$WRANGLER" deploy
 

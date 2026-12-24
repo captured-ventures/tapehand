@@ -10,7 +10,7 @@
 # It never asks for more rights than you have. To undo it, delete that folder, and take it out of your PATH.
 #
 # $env:TAPEH_INSTALL_FROM is another address that has the archives and SHA256SUMS, such as that of one release:
-#   https://github.com/captured-ventures/tapehand/releases/download/v0.1.0
+#   https://github.com/captured-ventures/tapehand/releases/download/v<version>
 #
 # For people who change this: it runs inside the user's own window. So everything is in one block, which leaves no variables
 # or settings behind, and nothing calls exit, which would close the window. It has to work in Windows PowerShell 5.1, also where

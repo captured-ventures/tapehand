@@ -112,7 +112,11 @@ MCP server and prints canned stream-json; it never calls a model).
 
 To publish a release: set `version` in `Cargo.toml` (and run a build, for `Cargo.lock`), merge that,
 and push the tag `v<version>`. The Release workflow does the rest, and publishes nothing if the install scripts fail with the new
-archives. The scripts themselves stay as they are.
+archives. The scripts themselves stay as they are. Then it starts the Site workflow, which puts the manual for this version on
+[tapehand.sh](https://tapehand.sh/docs/).
+
+Afterwards, run `python .claude/skills/sync/check.py`: it compares the README, the manual, the site, the About box and the release notes with the
+program people now get. [The skill next to it](../.claude/skills/sync/SKILL.md) says what to do about each difference.
 
 The workflows name every action by its full commit, with the version behind it: `actions/checkout@3d3c42e… # v7.0.1`. A tag can be
 moved to other code, a commit can't. Once a month, Dependabot opens one pull request with the newer versions

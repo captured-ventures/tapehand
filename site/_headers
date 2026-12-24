@@ -1,12 +1,16 @@
-# Read by Cloudflare and not served. Without the first two, a browser saves the scripts instead of showing them. Without the third,
-# Cloudflare names no character set for the page, though its server for trying things out does. Without no-transform, it adds a script that
-# counts visitors to the page when a browser asks for it. The rest of that line is what it sends anyway.
+# Read by Cloudflare and not served. Without the first two, a browser saves the scripts instead of showing them. Without the next
+# three, Cloudflare names no character set, though its server for trying things out does. Without no-transform, it adds a script that counts
+# visitors to a page when a browser asks for it. The rest of that line is what it sends anyway.
 /install.sh
   Content-Type: text/plain; charset=utf-8
 /install.ps1
   Content-Type: text/plain; charset=utf-8
 /
   Content-Type: text/html; charset=utf-8
+/docs/*
+  Content-Type: text/html; charset=utf-8
+/assets/manual.css
+  Content-Type: text/css; charset=utf-8
 /*
   Cache-Control: public, max-age=0, must-revalidate, no-transform
   X-Content-Type-Options: nosniff

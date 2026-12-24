@@ -1,0 +1,106 @@
+/* The manual's pages. manual.py puts the fonts and the colours of brand/install/index.html in front of this. The rules both share are kept
+   the same by hand: change them in both. */
+*, ::before, ::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--ground); scroll-padding-top: 1.5rem; }
+body { margin: 0; background: var(--ground); color: var(--text); font: 400 1.0625rem/1.6 var(--sans); overflow-wrap: break-word; }
+h1, h2, h3, p, ul, ol, pre, blockquote { margin: 0; padding: 0; }
+a { color: inherit; text-decoration-color: var(--agent); text-decoration-thickness: 2px; text-underline-offset: .22em; }
+a:hover { text-decoration-thickness: 4px; }
+:focus-visible { outline: 3px solid var(--agent); outline-offset: 3px; border-radius: 2px; }
+strong { font-weight: 600; }
+p, li { text-wrap: pretty; }
+.wide { width: var(--wide); margin-inline: auto; }
+
+.skip { position: absolute; left: -100vw; padding: .75rem 1.25rem; background: var(--ink); color: var(--cream); z-index: 1; }
+.skip:focus { left: 0; }
+
+/* the agent's colour, and under it the edge of a tape */
+header { --agent: var(--ink); background: #3fcfcf; color: var(--ink); border-bottom: .75rem solid var(--tape); }
+header .wide { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 1rem; }
+.home { display: flex; align-items: center; min-height: 2.875rem; }
+.home svg { display: block; width: min(10.5rem, 42vw); height: auto; }
+header nav { display: flex; gap: clamp(1rem, 3vw, 2rem); font-weight: 500; }
+header nav a { padding-block: .625rem; text-decoration-color: transparent; }
+header nav a:hover, header nav [aria-current] { text-decoration-color: currentColor; text-decoration-thickness: 2px; }
+
+.columns { padding-block: clamp(2rem, 5vw, 4rem) clamp(4rem, 8vw, 7rem); }
+main { min-width: 0; }
+
+/* ---- Which pages there are ---- */
+.side { display: none; }
+.side h2, .fold h2 { margin: 1.5rem 0 .25rem; color: var(--quiet); font-size: .9375rem; font-weight: 500; line-height: 1.4; }
+.side ul, .fold ul { list-style: none; }
+.side a, .fold nav a { display: block; padding-block: .3125rem; line-height: 1.4; text-decoration: none; }
+.side a:hover, .fold nav a:hover { text-decoration: underline; text-decoration-thickness: 2px; text-decoration-color: var(--agent); }
+.side [aria-current], .fold [aria-current] { font-weight: 600; }
+.side li ul, .fold li ul { margin: .125rem 0 .5rem; padding-left: 1rem; border-left: 4px solid var(--agent); font-size: .9375rem; }
+.side .for { color: var(--quiet); }
+.side .for a { display: inline; color: var(--text); font-weight: 600; }
+.fold { margin-bottom: 2.25rem; border-block: 1px solid var(--line); }
+.fold summary { padding-block: .75rem; font-weight: 600; cursor: pointer; }
+.fold nav { padding-bottom: 1.25rem; }
+.fold h2 { margin-top: .75rem; }
+.fold nav a { padding-block: .625rem; }
+@media (min-width: 62rem) {
+  .page .columns { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: clamp(3rem, 6vw, 5.5rem); }
+  .side { display: block; align-self: start; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; margin-block: -1.5rem; padding-block: 1.5rem; scrollbar-width: thin; }
+  .fold { display: none; }
+}
+
+/* ---- The text: lines are short, code and tables take what there is ---- */
+main > :is(h1, h2, h3, p, ul, ol, blockquote) { max-width: 44rem; }
+main > * + * { margin-top: 1.125rem; }
+h1 { font-size: clamp(2.125rem, 4.6vw, 3.25rem); font-weight: 600; font-stretch: 118%; line-height: 1.06; letter-spacing: -.026em; text-wrap: balance; }
+main > h1 + * { margin-top: 1.75rem; }
+main > h2 { margin-top: 3.25rem; font-size: 1.625rem; font-weight: 600; font-stretch: 112%; line-height: 1.2; letter-spacing: -.016em; text-wrap: balance; }
+main > h2 + * { margin-top: .875rem; }
+main > h3 { margin-top: 2.25rem; font-size: 1.25rem; font-weight: 600; line-height: 1.3; }
+main :is(ul, ol) { padding-left: 1.25rem; }
+main li::marker { color: var(--quiet); }
+main li + li { margin-top: .625rem; }
+main blockquote { padding: .125rem 0 .125rem 1.125rem; border-left: 4px solid var(--yours); }
+code, pre { font-family: var(--code); font-size: .82em; font-weight: 400; }
+.whole { white-space: nowrap; }
+pre { padding: 1.125rem 1.375rem 1.25rem; border-radius: .5rem; background: var(--ink); color: var(--cream); font-size: .8125rem; line-height: 1.75; overflow-x: auto; tab-size: 4; }
+main > * + pre, main > pre + * { margin-top: 1.5rem; }
+main > pre + h2 { margin-top: 3.25rem; }
+pre code { font-size: 1em; }
+.one { white-space: pre-wrap; }
+pre i { color: #b0a898; font-style: normal; }
+@media (prefers-color-scheme: dark) { pre { background: #0c0b09; } }
+.table { overflow-x: auto; }
+main > * + .table, main > .table + * { margin-top: 1.5rem; }
+main > .table + h2 { margin-top: 3.25rem; }
+table { width: 100%; min-width: 42rem; border-collapse: collapse; font-size: 1rem; line-height: 1.5; }
+th, td { padding: .75rem 1.5rem .75rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+:is(th, td):last-child { padding-right: 0; }
+th { padding-top: 0; border-bottom: 2px solid var(--text); font-weight: 600; }
+td { min-width: 9.5rem; }
+td .whole { white-space: normal; overflow-wrap: normal; }
+
+.near { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem 2rem; max-width: 44rem; padding-top: 1.25rem; border-top: 2px solid var(--text); font-weight: 600; }
+main > .near { margin-top: 4rem; }
+.near a { padding-block: .375rem; }
+.near a[rel=next] { margin-left: auto; text-align: right; }
+.near span { display: inline-block; width: 100%; color: var(--quiet); font-size: .9375rem; font-weight: 400; }
+.from { color: var(--quiet); font-size: .9375rem; }
+main > .from { margin-top: 2rem; }
+
+/* ---- The first page: a list of the others ---- */
+.first h1 { max-width: none; font-size: clamp(2.5rem, 6.4vw, 4.75rem); }
+.first h1 + p { font-size: 1.125rem; }
+.first main > ul { max-width: none; padding: 0; list-style: none; border-top: 2px solid var(--text); }
+.first main > ul li { margin: 0; padding-block: 1rem; border-bottom: 1px solid var(--line); }
+.first main > ul a { font-weight: 600; }
+@media (min-width: 48rem) { .first main > ul li { display: grid; grid-template-columns: 5fr 9fr; gap: 1.5rem; } .first main > ul a { justify-self: start; } }
+@media (max-width: 47.99rem) { .first main > ul span { display: block; margin-top: .25rem; color: var(--quiet); } }
+.first .from { margin-top: 1rem; }
+
+footer { background: var(--tape); box-shadow: inset 0 3px var(--tape-edge); color: var(--cream); --agent: #3fcfcf; }
+footer .wide { display: grid; gap: 2rem; padding-block: 3.5rem 3rem; }
+footer svg { width: 10.5rem; height: auto; }
+footer ul { display: flex; flex-wrap: wrap; gap: .25rem 2rem; list-style: none; font-weight: 500; }
+footer ul a { display: inline-block; padding-block: .625rem; }
+footer p { color: #c9beaa; font-size: .9375rem; }
+@media (min-width: 62rem) { footer .wide { grid-template-columns: 1fr auto; align-items: center; } footer p { grid-column: 1 / -1; } }
+@media print { header nav, .side, .fold, .near, footer { display: none; } }

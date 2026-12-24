@@ -287,3 +287,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "tapeh ${GITHUB_REF_NAME#v}" --generate-notes
+
+  # The manual on tapehand.sh is the one for the newest release. GitHub starts no workflow because of a release that a workflow
+  # made, so this starts it. If it fails, the release is out all the same: run Site again by hand.
+  site:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: tapehand.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run site.yml --ref main

@@ -215,8 +215,8 @@ Also planned: more kinds of edits, and a file for each track.
 
 The manual: [Installing](docs/install.md), [Commands](docs/commands.md), [The project file](docs/project-file.md),
 [Audio files](docs/audio-files.md), [Effects](docs/effects.md), [Plugins](docs/plugins.md), [Audio for video](docs/video.md),
-[Loudness, analysis and detection](docs/measuring.md), [The MCP server](docs/mcp.md), [tapeh auto](docs/auto.md). If these links don't
-work where you read this, it is at <https://github.com/captured-ventures/tapehand/tree/main/docs>.
+[Loudness, analysis and detection](docs/measuring.md), [The MCP server](docs/mcp.md), [tapeh auto](docs/auto.md). For the newest release,
+it is also at <https://tapehand.sh/docs/>.
 
 Something doesn't work, or you have an idea? [Open an issue](https://github.com/captured-ventures/tapehand/issues). Please report
 security problems [in private](SECURITY.md). To change tapehand itself, start with [CONTRIBUTING.md](CONTRIBUTING.md); how it is built and tested is in
