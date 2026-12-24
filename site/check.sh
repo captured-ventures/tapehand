@@ -19,9 +19,17 @@ https_only() {
 }
 all() {
   case $1 in https://*) https_only "$1" || return 1 ;; esac
-  check "$1" / index.html "text/html; charset=utf-8" || return 1
-  check "$1" /install.sh install.sh "text/plain; charset=utf-8" || return 1
-  check "$1" /install.ps1 install.ps1 "text/plain; charset=utf-8" || return 1
+  # every file but the one Cloudflare reads itself, at the address that links use: /docs/video for docs/video.html
+  for file in $(find . -type f ! -name _headers | sed 's|^\./||' | sort); do
+    case $file in
+      *.html) type="text/html; charset=utf-8" ;;
+      *.css) type="text/css; charset=utf-8" ;;
+      *.woff2) type="font/woff2" ;;
+      *) type="text/plain; charset=utf-8" ;;
+    esac
+    path=/${file%.html}
+    check "$1" "${path%index}" "$file" "$type" || return 1
+  done
 }
 # It tries for two minutes: a server that was just started or a domain that was just added takes a while, and for some seconds after
 # publishing, Cloudflare still sends what was there before.

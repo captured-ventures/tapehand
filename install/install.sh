@@ -11,7 +11,7 @@
 # It never asks for more rights than you have. To undo it, delete what 3 copied, and the line that 4 added.
 #
 # TAPEH_INSTALL_FROM is another address that has the archives and SHA256SUMS, such as that of one release:
-#   https://github.com/captured-ventures/tapehand/releases/download/v0.1.0
+#   https://github.com/captured-ventures/tapehand/releases/download/v<version>
 #
 # For people who change this: plain POSIX sh, because /bin/sh is dash on Debian, busybox on Alpine and an old bash on macOS.
 # What it prints is in brand/install/installer-output.txt, in ASCII and at most 80 columns. install/test.sh tests it.

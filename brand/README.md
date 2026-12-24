@@ -51,6 +51,8 @@ Break out the tab and nothing can be recorded over it: here that is **your appro
   A cut goes slanted through the tape, and a turquoise line joins the ends.
 - Colour has the same jobs as everywhere, and text a contrast of at least 4.5:1. Everything can be read without scripts, and nothing moves for
   people who asked their system for less motion.
+- The manual at tapehand.sh/docs/ takes its fonts and colours from that page (`site/manual.py`, `site/manual.css`): turquoise on top with the
+  edge of a tape below it, then only text, code and tables. No scripts.
 
 ## Until it exists
 - Pictures of the app are drawings: `drawing-` in the file name, and the words "drawing of the planned app" next to them. tapehand can't play

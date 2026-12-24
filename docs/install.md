@@ -27,7 +27,8 @@ folder of the user and add that to the `PATH`. Run again, they update.
 `PATH`. Your projects stay as they are.
 
 **To install one certain version,** set `TAPEH_INSTALL_FROM` to the address of its files first:
-`https://github.com/captured-ventures/tapehand/releases/download/v0.1.0`.
+`https://github.com/captured-ventures/tapehand/releases/download/v<version>`. These are
+[the versions there are](https://github.com/captured-ventures/tapehand/releases).
 
 **Without the scripts,** unpack an archive from the release where you like, and add that folder to the `PATH`.
 
