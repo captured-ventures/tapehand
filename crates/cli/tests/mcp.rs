@@ -384,6 +384,40 @@ fn gate_counts_long_or_most_of_program_ranges_as_full_renders() {
     srv.finish();
 }
 
+/// What counts is the audio in the file, not the length its header states.
+#[test]
+fn gate_measures_the_audio_a_flac_file_has() {
+    let clean = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../media/tests/data/stereo48.flac")).unwrap(); // 1 s
+    let project = |name: &str, flac: &[u8]| {
+        let s = Scratch::new(name);
+        std::fs::write(s.proj().join("audio/a.flac"), flac).unwrap();
+        std::fs::write(s.project_file(), r#"{"version": 1, "sample_rate": 48000, "tracks": [{"id": "a", "file": "audio/a.flac"}]}"#).unwrap();
+        s
+    };
+
+    // Cut off in the middle: less than half a second is left of the second its header states.
+    let s = project("flac-cut", &clean[..clean.len() / 2]);
+    let mut srv = Server::start(&s, &["--auto-mode"]);
+    let r = srv.call("render", json!({"output": "all.wav", "range": {"start": 0, "end": "0.5s"}}));
+    assert_eq!(r["structuredContent"]["kind"], "full_render", "{r}");
+    assert!(r["structuredContent"]["program_frames"].as_u64().unwrap() < 24_000, "{r}");
+    assert!(!s.proj().join("all.wav").exists());
+    srv.finish();
+
+    // The header states a tenth of a second (the last 36 bits before the checksum in the first block).
+    let mut short = clean.clone();
+    short[21] &= 0xF0;
+    short[22..26].copy_from_slice(&4800u32.to_be_bytes());
+    let s = project("flac-short", &short);
+    let played = tapehand_media::decode_file(s.proj().join("audio/a.flac")).unwrap().frames() as u64;
+    let mut srv = Server::start(&s, &["--auto-mode", "--max-cut-seconds", "0.05"]);
+    let info = srv.call("info", json!({"files": true}));
+    assert_eq!(info["structuredContent"]["tracks"][0]["frames"], played, "{info}");
+    let r = srv.call("edit", json!({"action": "cut", "start": "0.2s", "end": "0.9s"}));
+    assert_eq!(r["structuredContent"]["status"], "needs_approval", "{r}");
+    srv.finish();
+}
+
 #[test]
 fn gate_counts_the_cut_total_of_the_session() {
     let s = Scratch::new("total");

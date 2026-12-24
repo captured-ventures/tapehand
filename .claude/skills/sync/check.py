@@ -264,7 +264,7 @@ def site(tag):
         shutil.rmtree(copy, ignore_errors=True)
         for what in (["origin/main"], [tag, "Cargo.toml"], [manual, "docs"]):
             # as stored, without the line ends of Windows
-            made = subprocess.run([git, "-c", "core.autocrlf=false", "archive", *what], cwd=ROOT, capture_output=True, check=True).stdout
+            made = subprocess.run([git, "-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", *what], cwd=ROOT, capture_output=True, check=True).stdout
             tarfile.open(fileobj=io.BytesIO(made)).extractall(copy, filter="data")
         env = os.environ | {"PATH": os.pathsep.join([str(pathlib.Path(sys.executable).parent), os.environ["PATH"]]), "TRIES": "1", "PYTHONIOENCODING": "utf-8"}
         run(sh, "site/build.sh", cwd=copy, env=env)

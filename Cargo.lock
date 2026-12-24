@@ -1649,6 +1649,7 @@ dependencies = [
  "tapehand-agent",
  "tapehand-engine",
  "tapehand-mcp",
+ "tapehand-media",
  "tapehand-ops",
  "tapehand-project",
  "tapehand-timeline",
