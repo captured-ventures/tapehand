@@ -283,39 +283,18 @@ fn file_span(file: &mut File, len: u64) -> io::Result<(u64, u64)> {
     Ok((start, end))
 }
 
-/// Read an audio file's metadata (format, channels, sample rate, frame count, notes). For WAV
-/// and standard FLAC files this inspects only the headers (~64 bytes) without decoding audio;
-/// lossy formats (MP3, AAC/MP4) and non-standard FLAC streams fall back to [decode_file] so
-/// encoder delay trimming and diagnostic notes remain exact.
+/// An audio file's format, channels, sample rate, length and notes: always what [decode_file] says
+/// about it. Only an integer WAV is answered from its headers, because they are checked against the
+/// size of the file and any sample is valid. Every other file is decoded: a compressed file's header
+/// can state another length than the file has, and a float WAV can hold samples that aren't numbers.
 pub fn probe_file(path: impl AsRef<Path>) -> Result<AudioInfo, MediaError> {
     let path = path.as_ref();
-    let mut file = File::open(path).map_err(WavError::Io)?;
-    let len = file.metadata().map_err(WavError::Io)?.len();
-    let mut magic = [0u8; 4];
-    if len >= 4 {
-        file.read_exact(&mut magic).map_err(WavError::Io)?;
-        if &magic == b"RIFF" {
-            let h = tapehand_wavio::probe_file(path)?;
+    let mut magic = Vec::new();
+    File::open(path).and_then(|f| f.take(4).read_to_end(&mut magic)).map_err(WavError::Io)?;
+    if magic == b"RIFF" {
+        let h = tapehand_wavio::probe_file(path)?;
+        if h.spec.format != tapehand_wavio::SampleFormat::F32 {
             return Ok(AudioInfo { format: h.spec.format.name(), channels: h.spec.channels, sample_rate: h.spec.sample_rate, frames: h.frames, notes: Vec::new() });
-        }
-    }
-    let (start, end) = file_span(&mut file, len).map_err(WavError::Io)?;
-    if end.saturating_sub(start) >= 42 {
-        let mut head = [0u8; 42];
-        file.seek(SeekFrom::Start(start)).map_err(WavError::Io)?;
-        file.read_exact(&mut head).map_err(WavError::Io)?;
-        if &head[0..4] == b"fLaC" && (head[4] & 0x7F) == 0 && u32::from_be_bytes([0, head[5], head[6], head[7]]) == 34 {
-            let s = &head[8..42];
-            let sample_rate = ((s[10] as u32) << 12) | ((s[11] as u32) << 4) | ((s[12] as u32) >> 4);
-            let channels = (((s[12] >> 1) & 0x07) + 1) as u16;
-            let total_samples = (((s[13] & 0x0F) as u64) << 32) | (u32::from_be_bytes([s[14], s[15], s[16], s[17]]) as u64);
-            if (1..=2).contains(&channels)
-                && (MIN_SOURCE_RATE..=MAX_SOURCE_RATE).contains(&sample_rate)
-                && total_samples > 0
-                && total_samples <= MAX_SECONDS * sample_rate as u64
-            {
-                return Ok(AudioInfo { format: "flac", channels, sample_rate, frames: total_samples as usize, notes: Vec::new() });
-            }
         }
     }
     let a = decode_file(path)?;
