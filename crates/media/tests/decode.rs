@@ -5,6 +5,7 @@ mod common;
 
 use common::{signal, LENGTH_S, ONSET_S};
 use tapehand_media::{decode, Audio, MediaError};
+use tapehand_wavio::{SampleFormat, WavSpec};
 
 fn data(name: &str) -> Vec<u8> {
     std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name)).unwrap()
@@ -133,25 +134,33 @@ fn a_file_that_ends_early_is_noted() {
     assert!(decode(&b[..b.len() * 6 / 10]).is_err());
 }
 
-#[test]
-fn hostile_input_never_panics() {
-    // a small fixed generator: the same cases every time
-    let mut state = 0x2545_F491_4F6C_DD1Du64;
-    let mut next = move || { state ^= state << 13; state ^= state >> 7; state ^= state << 17; state };
-    let names = ["stereo48.flac", "stereo48.mp3", "untagged.mp3", "stereo48.m4a", "itunes.m4a", "fragmented.m4a", "stream.aac", "video.mp4"];
-    let (mut ok, mut refused) = (0, 0);
-    for name in names {
-        let clean = data(name);
-        for round in 0..60 {
-            let mut b = clean.clone();
+/// Damaged copies of `clean`: a few bytes changed in each, and one in five cut short.
+/// The same copies every time for the same `state`.
+fn damaged(clean: &[u8], copies: usize, state: &mut u64) -> Vec<Vec<u8>> {
+    let mut next = || { *state ^= *state << 13; *state ^= *state >> 7; *state ^= *state << 17; *state };
+    (0..copies)
+        .map(|copy| {
+            let mut b = clean.to_vec();
             // headers matter most: half the changes go into the first or the last kilobyte
             for _ in 0..1 + next() % 8 {
                 let n = b.len() as u64;
                 let at = match next() % 4 { 0 => next() % 1024, 1 => n - 1 - next() % 1024, _ => next() % n };
                 b[at as usize] = next() as u8;
             }
-            if round % 5 == 0 { b.truncate((next() % b.len() as u64) as usize); }
-            match decode(&b) {
+            if copy % 5 == 0 { b.truncate((next() % b.len() as u64) as usize); }
+            b
+        })
+        .collect()
+}
+
+#[test]
+fn hostile_input_never_panics() {
+    let mut state = 0x2545_F491_4F6C_DD1Du64;
+    let names = ["stereo48.flac", "stereo48.mp3", "untagged.mp3", "stereo48.m4a", "itunes.m4a", "fragmented.m4a", "stream.aac", "video.mp4"];
+    let (mut ok, mut refused) = (0, 0);
+    for name in names {
+        for (round, b) in damaged(&data(name), 60, &mut state).iter().enumerate() {
+            match decode(b) {
                 Ok(a) => { ok += 1; assert!(a.frames() > 0 && a.samples.iter().all(|x| x.is_finite()), "{name} {round}"); }
                 Err(e) => { refused += 1; assert!(!e.to_string().contains("gave up"), "{name} {round}: {e}"); }
             }
@@ -160,17 +169,80 @@ fn hostile_input_never_panics() {
     println!("{ok} read, {refused} refused");
 }
 
+/// `probe_file` says about these bytes what `decode_file` says, or refuses them as it does.
+/// Returns the length, or None for a file that is refused.
+fn probe_agrees(what: &str, bytes: &[u8]) -> Option<usize> {
+    let p = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("probe-{}-{what}", std::process::id()));
+    std::fs::write(&p, bytes).unwrap();
+    let (probe, whole) = (tapehand_media::probe_file(&p), tapehand_media::decode_file(&p));
+    std::fs::remove_file(&p).unwrap();
+    match (probe, whole) {
+        (Ok(i), Ok(d)) => {
+            assert_eq!((i.format, i.channels, i.sample_rate, i.frames, &i.notes), (d.format, d.channels, d.sample_rate, d.frames(), &d.notes), "{what}");
+            Some(i.frames)
+        }
+        (Err(_), Err(_)) => None,
+        (i, d) => panic!("{what}: probe_file says {:?}, decode_file {:?}", i.map(|i| i.frames), d.map(|d| d.frames())),
+    }
+}
+
+/// Two seconds of a stereo tone as a WAV file.
+fn wav(format: SampleFormat) -> Vec<u8> {
+    let samples: Vec<f32> = (0..192_000).map(|i| 0.5 * (i as f32 * 0.05).sin()).collect();
+    tapehand_wavio::encode(&WavSpec { channels: 2, sample_rate: 48_000, format }, &samples).unwrap()
+}
+
 #[test]
 fn probe_file_matches_decode_file() {
-    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
     for name in ["stereo48.flac", "stereo48.mp3", "untagged.mp3", "stereo48.m4a", "stream.aac", "video.mp4"] {
-        let p = base.join(name);
-        let info = tapehand_media::probe_file(&p).unwrap();
-        let dec = tapehand_media::decode_file(&p).unwrap();
-        assert_eq!(
-            (info.format, info.channels, info.sample_rate, info.frames, &info.notes),
-            (dec.format, dec.channels, dec.sample_rate, dec.frames(), &dec.notes),
-            "{name}"
-        );
+        assert!(probe_agrees(name, &data(name)).is_some(), "{name}");
     }
+    for format in [SampleFormat::Pcm16, SampleFormat::Pcm24, SampleFormat::F32] {
+        assert_eq!(probe_agrees("whole.wav", &wav(format)), Some(96_000));
+        assert_eq!(probe_agrees("cut.wav", &wav(format)[..100_000]), None);
+    }
+}
+
+/// A header states a length, and the file has another one: what is there counts.
+#[test]
+fn probe_file_doesnt_trust_the_length_in_a_flac_header() {
+    let clean = data("stereo48.flac");
+    let whole = probe_agrees("whole.flac", &clean).unwrap();
+    let cut = probe_agrees("cut.flac", &clean[..clean.len() / 2]).unwrap();
+    assert!(cut < whole * 3 / 4, "{cut} of {whole}");
+    // The number of samples: the last 36 bits before the checksum in the first block.
+    let stated = |n: u64| {
+        let mut b = clean.clone();
+        b[21] = (b[21] & 0xF0) | (n >> 32) as u8;
+        b[22..26].copy_from_slice(&(n as u32).to_be_bytes());
+        b
+    };
+    assert_eq!(stated(whole as u64), clean);
+    for n in [0, 1, whole as u64 / 2, whole as u64 * 2, 48_000 * 3600] {
+        println!("{n} stated: {:?} of {whole}", probe_agrees("stated.flac", &stated(n)));
+    }
+}
+
+/// A render refuses a sample that isn't a number, so looking at the file has to as well.
+#[test]
+fn probe_file_refuses_a_float_wav_with_an_invalid_sample() {
+    let mut b = wav(SampleFormat::F32);
+    let at = b.len() - 4000;
+    b[at..at + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert_eq!(probe_agrees("nan.wav", &b), None);
+}
+
+#[test]
+fn probe_file_matches_decode_file_on_damaged_files() {
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let wavs = [("pcm16.wav", wav(SampleFormat::Pcm16)), ("pcm24.wav", wav(SampleFormat::Pcm24)), ("f32.wav", wav(SampleFormat::F32))];
+    let others = ["stereo48.flac", "stereo48.mp3", "stereo48.m4a"].map(|n| (n, data(n)));
+    let (mut ok, mut refused) = (0, 0);
+    for (name, clean) in wavs.iter().chain(&others) {
+        for b in damaged(clean, 40, &mut state) {
+            if probe_agrees(name, &b).is_some() { ok += 1 } else { refused += 1 }
+        }
+    }
+    println!("{ok} read, {refused} refused");
+    assert!(ok > 20 && refused > 20);
 }
